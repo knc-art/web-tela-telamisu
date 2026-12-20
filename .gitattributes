@@ -1,0 +1,26 @@
+# Normalise what git stores; keep the two launchers byte-predictable for cmd.exe.
+* text=auto eol=lf
+
+# cmd.exe is fussy about line endings in batch files - keep them CRLF on disk.
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+
+# The sidecar is authored and verified LF-only; PowerShell 5.1 and 7 both read that fine.
+# Pinning it here also stops a contributor's global core.autocrlf=true from rewriting 3200
+# lines of it on their machine.
+*.ps1  text eol=lf
+
+*.html text eol=lf
+*.json text eol=lf
+*.md   text eol=lf
+*.yml  text eol=lf
+VERSION text eol=lf
+
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.webp binary
+*.ico  binary
+*.mp4  binary
+*.webm binary
+*.zip  binary

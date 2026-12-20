@@ -1,0 +1,142 @@
+name: verify
+
+# No engine, no GPU: CI proves the shipped files are parseable, self-contained and
+# free of machine paths, big binaries and secrets. Behaviour needs real hardware.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version file
+        run: |
+          $v = (Get-Content -LiteralPath VERSION -Raw).Trim()
+          if ($v -notmatch '^\d+\.\d+(\.\d+)?([.-][0-9A-Za-z.-]+)?$') {
+            Write-Host "::error::VERSION is not a plain version number: '$v'"; exit 1
+          }
+          Write-Host "VERSION = $v"
+
+      - name: PowerShell parses (Windows PowerShell 5.1 semantics)
+        run: |
+          $bad = 0
+          Get-ChildItem -Recurse -Filter *.ps1 -File | ForEach-Object {
+            $toks = $null; $errs = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$toks, [ref]$errs)
+            if ($errs -and $errs.Count) {
+              $bad++
+              foreach ($e in $errs) {
+                Write-Host "::error file=$($_.Name),line=$($e.Extent.StartLineNumber)::$($e.Message)"
+              }
+            } else { Write-Host "parsed ok: $($_.Name)" }
+          }
+          if ($bad) { exit 1 }
+
+      - name: The sidecar really runs on PowerShell 5.1
+        run: |
+          # Parse-check under the shell the tool actually ships on, not just pwsh 7.
+          # Quote-free: a double quote inside this string does not survive the argument
+          # hand-off to the child shell, and the child then reports a bogus parse error.
+          $inner = '$t=$null;$e=$null;[void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path hub/telamisu-server.ps1).Path,[ref]$t,[ref]$e); if($e){$e|ForEach-Object{Write-Output ($_.Extent.StartLineNumber.ToString() + [char]58 + [char]32 + $_.Message)}}'
+          $out = & powershell.exe -NoProfile -Command $inner
+          if ($out) { Write-Host "::error::PowerShell 5.1 reported: $out"; exit 1 }
+          Write-Host "PowerShell 5.1 parse clean"
+
+      - name: Workflow templates are valid JSON
+        run: |
+          Get-ChildItem hub -Filter *.json | ForEach-Object {
+            try { $null = Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json
+                  Write-Host "json ok: $($_.Name)" }
+            catch { Write-Host "::error file=$($_.Name)::invalid JSON: $($_.Exception.Message)"; exit 1 }
+          }
+
+      - name: The page is self-contained and current
+        run: |
+          $html = Get-Content -LiteralPath hub\telamisu.html -Raw
+          $ver  = (Get-Content -LiteralPath VERSION -Raw).Trim()
+          $fail = @()
+          if ($html -notmatch "(?i)<title>\s*Telamisu\s+v$([regex]::Escape($ver))\b") {
+            $fail += "page <title> does not carry Telamisu v$ver" }
+          if ($html -match "(?i)<script[^>]+src=\`"https?://") {
+            $fail += "page loads a script from the network - it must work offline" }
+          if ($html -match "(?i)<link[^>]+href=\`"https?://") {
+            $fail += "page loads a stylesheet from the network - it must work offline" }
+          if ($html -notmatch 'KNC Studio') { $fail += "logo credit (KNC Studio) is missing" }
+          if ($html -match '(?i)localStorage\.[a-z]+\s*=\s*.?(api[_-]?key|token|secret)') {
+            $fail += "something that looks like a credential is being stored in localStorage" }
+          if ($fail) { $fail | ForEach-Object { Write-Host "::error::$_" }; exit 1 }
+          Write-Host "page ok (self-contained, versioned, credited)"
+
+      - name: No machine paths or personal data anywhere in the tree
+        run: |
+          $files = git ls-files | Where-Object {
+            $_ -match '\.(ps1|bat|cmd|html|json|md|yml|yaml|txt|VERSION)$' -or $_ -notmatch '\.' }
+          $patterns = @(
+            '[A-Za-z]:\\Users\\',            # someone's home folder
+            '[A-Za-z]:\\AI\\',               # the author's install layout
+            '\bC:\\Program Files\\ComfyUI',
+            '\\AppData\\',
+            'https?://(192\.168\.|10\.\d+\.)'  # a private LAN address
+          )
+          $hits = @()
+          foreach ($f in $files) {
+            if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
+            # This file defines the patterns below, so it matches them by construction.
+            if ($f -eq '.github/workflows/ci.yml') { continue }
+            $i = 0
+            foreach ($line in (Get-Content -LiteralPath $f -ErrorAction SilentlyContinue)) {
+              $i++
+              foreach ($p in $patterns) {
+                if ($line -match $p) { $hits += "$f`:$i  [$p]  $($line.Trim().Substring(0, [Math]::Min(90, $line.Trim().Length)))" }
+              }
+            }
+          }
+          if ($hits) { $hits | ForEach-Object { Write-Host "::error::machine-specific path: $_" }; exit 1 }
+          Write-Host "no machine-specific paths in $($files.Count) text files"
+
+      - name: No large binaries or forbidden file types
+        run: |
+          $badExt = '\.(exe|dll|so|dylib|safetensors|gguf|pth|ckpt|onnx|bin|psd|psb|mp4|mov|zip|7z|iso)$'
+          $offenders = @()
+          foreach ($f in (git ls-files)) {
+            if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
+            $item = Get-Item -LiteralPath $f
+            if ($item.FullName -match '(^|/)(bin|models|output|spill|uploads|downloads|logs|node_modules)/') {
+              $offenders += "working data committed: $f" }
+            elseif ($f -match $badExt) { $offenders += "binary payload committed: $f" }
+            elseif ($item.Length -gt 5MB) { $offenders += ("oversized file ({0:N1} MB): $f" -f ($item.Length/1MB)) }
+          }
+          if ($offenders) { $offenders | ForEach-Object { Write-Host "::error::$_" }; exit 1 }
+          Write-Host "tree is text-and-logo only"
+
+      - name: No credentials
+        run: |
+          $pat = '(?i)(api[_-]?key\s*[:=]\s*["'']?[a-z0-9_\-]{16,}|secret\s*[:=]\s*["'']?[a-z0-9_\-]{12,}|bearer\s+[a-z0-9._\-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|hf_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)'
+          $hits = @()
+          foreach ($f in (git ls-files)) {
+            if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
+            if ($f -eq '.github/workflows/ci.yml') { continue }   # holds the pattern itself
+            if ($f -match '\.(png|jpg|jpeg|gif|webp|ico)$') { continue }
+            $m = Select-String -LiteralPath $f -Pattern $pat -AllMatches -ErrorAction SilentlyContinue
+            if ($m) { foreach ($x in $m) { $hits += "$($x.Path):$($x.LineNumber)" } }
+          }
+          if ($hits) { $hits | ForEach-Object { Write-Host "::error::possible credential at $_" }; exit 1 }
+          Write-Host "no credential-shaped strings"
+
+      - name: Tag, if this is a release, matches VERSION
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          $tag = "${{ github.ref_name }}".TrimStart('v')
+          $ver = (Get-Content -LiteralPath VERSION -Raw).Trim()
+          if ($tag -ne $ver) { Write-Host "::error::tag v$tag does not match VERSION ($ver)"; exit 1 }
+          Write-Host "release $tag matches VERSION"

@@ -1,0 +1,103 @@
+{
+  "_comment": "VERIFIED WORKING ComfyUI API-format (prompt-server) workflow for Qwen Image 2.1 Turbo, text-to-image, 1024x1024. Tested on C:\\AI\\ComfyUI_windows_portable core v0.47.0+ (2026-12-08), torch 2.10.0+cu130, RTX 5090. Models mounted read-only from G:\\ via extra_model_paths.yaml. Replace only the {{PLACEHOLDER}} values below.",
+
+  "_comment2": "IMPORTANT for the hub: this file IS valid JSON. All placeholders are quoted strings; when patching, cast {{WIDTH}} {{HEIGHT}} to int, {{CFG}} to float, and {{SEED}} to int before POSTing, otherwise ComfyUI may reject the widget values. Validated end-to-end with: prompt='A red apple on a white marble table, soft studio light, photorealistic', negative='', width=1024, height=1024, cfg=1.0, sampler='euler', seed=900002. Steps are controlled by the number of ManualSigmas entries (8 sigma values below the leading 1.0 => 8 steps); use the 4-step turbo string '1.0, 0.8, 0.6, 0.4, 0' for faster runs.",
+
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "qwen_image_2.1_turbo_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "2": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+      "type": "qwen_image",
+      "device": "default"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "qwen_image_2.1_vae_bf16.safetensors"
+    }
+  },
+  "4": {
+    "class_type": "QwenImage21Cache",
+    "inputs": {
+      "model": ["1", 0],
+      "device": "auto",
+      "dtype": "default"
+    }
+  },
+  "5": {
+    "class_type": "TextEncodeQwenImage21",
+    "inputs": {
+      "clip": ["2", 0],
+      "prompt": "{{PROMPT}}",
+      "negative_prompt": "{{NEGATIVE_PROMPT}}",
+      "resolution": 1024
+    }
+  },
+  "6": {
+    "class_type": "EmptyLatentImage",
+    "inputs": {
+      "width": "{{WIDTH}}",
+      "height": "{{HEIGHT}}",
+      "batch_size": 1
+    }
+  },
+  "7": {
+    "class_type": "CFGGuider",
+    "inputs": {
+      "model": ["4", 0],
+      "positive": ["5", 0],
+      "negative": ["5", 1],
+      "cfg": "{{CFG}}"
+    }
+  },
+  "8": {
+    "class_type": "ManualSigmas",
+    "inputs": {
+      "sigmas": "{{SIGMAS}}"
+    }
+  },
+  "9": {
+    "class_type": "KSamplerSelect",
+    "inputs": {
+      "sampler_name": "{{SAMPLER}}"
+    }
+  },
+  "10": {
+    "class_type": "RandomNoise",
+    "inputs": {
+      "noise_seed": "{{SEED}}"
+    }
+  },
+  "11": {
+    "class_type": "SamplerCustomAdvanced",
+    "inputs": {
+      "noise": ["10", 0],
+      "guider": ["7", 0],
+      "sampler": ["9", 0],
+      "sigmas": ["8", 0],
+      "latent_image": ["6", 0]
+    }
+  },
+  "12": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": ["11", 0],
+      "vae": ["3", 0]
+    }
+  },
+  "13": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": ["12", 0],
+      "filename_prefix": "{{FILENAME_PREFIX}}"
+    }
+  }
+}

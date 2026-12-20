@@ -1,0 +1,42 @@
+name: Idea
+description: A change to the tool, its docs, or its safety rails
+labels: [enhancement, triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Telamisu exists to drive one local engine on one machine. Ideas that need a server, an
+        account, or a download of the engine are out of scope by design — say so anyway if you
+        think the reasoning is wrong, that conversation is useful.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is annoying right now
+      description: The situation, what you did, what it cost you. A concrete complaint beats a feature list.
+    validations: {required: true}
+  - type: textarea
+    id: solution
+    attributes:
+      label: What you would like to happen
+    validations: {required: true}
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you tried instead
+      description: A workaround, another tool, or "nothing, I gave up".
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [page / UI, sidecar API, launchers, stills, upscaling, history & compare, docs, CI]
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope check
+      options:
+        - label: This does not require shipping the Tela engine, weights, or an installer for either
+          required: true
+        - label: This does not need the sidecar to listen on anything but 127.0.0.1
+          required: true
+        - label: I would like to implement it and want guidance first
+          required: false

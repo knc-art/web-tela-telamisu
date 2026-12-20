@@ -1,0 +1,48 @@
+# Telamisu keeps its working data next to the *engine*, not in this repo.
+# projects/README.md rule: big binaries never in git.
+
+# --- engine + render data (gigabytes, machine-local) ---
+/output/
+/spill/
+/uploads/
+/downloads/
+/models/
+/bin/
+/logs/
+*.safetensors
+*.gguf
+*.pth
+*.ckpt
+*.onnx
+*.exe
+*.dll
+*.psd
+
+# --- sidecar / engine runtime state ---
+*.pid
+*.log
+*.err
+*.tmp
+*.bak
+*.old
+
+# --- local machine overrides (never commit your paths) ---
+tela-home.txt
+.env
+.env.*
+hub/config.local.ps1
+
+# --- screenshots you drop in while testing ---
+docs/img/scratch/
+
+# --- OS / editors ---
+Thumbs.db
+desktop.ini
+.DS_Store
+$RECYCLE.BIN/
+*.swp
+.vscode/
+.idea/
+
+# --- node scratch if you run the build tools locally ---
+node_modules/

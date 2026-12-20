@@ -1,0 +1,121 @@
+# The engine (Tela) — and what that means for you
+
+**Telamisu does not contain Tela.** This file is the honest summary of what Telamisu expects to
+find on your machine. For anything factual about the engine — version, licence terms, change date,
+system requirements — read the licence and documentation that came *with the engine*, not this
+page.
+
+## The engine is not open source
+
+Tela is distributed by its own author under the **Business Source License 1.1** (the licence text
+names the licensor and the product; it is a source-available, non-compete licence that converts to
+an open licence on a date the licensor sets). Practical consequences:
+
+* you may install it and use it according to that licence
+* you may **not** copy it into this repository, fork it, redistribute it or ship an installer that
+  quietly downloads it for other people
+* nothing in this repo's Apache 2.0 licence applies to the engine, its weights, or its native
+  dependencies
+
+The same separation applies to model weights (each with its own licence) and to ComfyUI (its own
+licence). Telamisu is only the client.
+
+## Where it must live
+
+The engine lives in a working folder — `TELA_HOME` — with this shape:
+
+```
+%TELA_HOME%\
+  bin\tela.exe          the engine (never committed, never in this repo)
+  models\               .safetensors weights you downloaded yourself
+  output\               finished renders  ← the History panel reads this
+  uploads\              files you fed into the Upscale studio
+  spill\                engine disk spill (can be tens of GB)
+  logs\                 serve-stdout.log, serve-stderr.log, telamisu-hub.log
+```
+
+Telamisu finds it through `TELA_HOME`, an optional one-line `tela-home.txt` at the repo root, or by
+probing `%USERPROFILE%\tela`, `%LOCALAPPDATA%\tela` and `C:\tela`. If none of that contains
+`bin\tela.exe`, the sidecar still starts and the page says what is missing — that behaviour is
+intentional, so a fresh checkout is diagnosable rather than mysteriously blank.
+
+## What the sidecar actually runs
+
+| Command | Used for |
+|---|---|
+| `tela.exe serve` | the HTTP API on `127.0.0.1:8765` that does the generation |
+| `tela render --frames 1 …` | an H3-Image still (no serve route for it) |
+| `tela render -i <file> --upscaler <spec> …` | every upscaler pass |
+| `tela doctor --json` | reported verbatim at `GET /doctor` (3-second cache) |
+
+The sidecar stops `serve` before a CLI pass and restarts it afterwards, because one GPU does not
+host both.
+
+## Memory profiles
+
+Two profiles, passed as engine flags at start-up. **The numbers below are what this project's own
+box was tuned for (32 GB VRAM, 128 GB host RAM) — treat them as an example, not a recommendation.**
+Scale them to your hardware; the engine will happily spill to disk on a smaller budget and be slow.
+
+| Profile | `--vram` | `--ram` | GPU share | text encoder weight |
+|---|---|---|---|---|
+| `dedicated` | `28gb` | `64gb` | 85 % | `qwen3vl_32b_minimax_h3_int8_convrot.safetensors` |
+| `lite` | `10gb` | `14gb` | 40 % | `qwen3vl_32b_minimax_h3_int4.safetensors` |
+
+Why they are this high: the H3 stack is roughly 46 GB of weights (DiT ≈19.5 + text encoder ≈25.3 +
+image VAE ≈1.1) and the engine preloads ≈25.3 GB of codecs. A host budget with too little headroom
+shows up as a degraded start rather than an error:
+
+```
+codecs preload_codecs degraded to disk (need_gib=25.28 avail_gib=25.57 total_gib=26.00)
+```
+
+If you see that line, your `--ram` is too small for the weights you are loading — the render will
+still finish, slowly, out of `spill\`.
+
+`dedicated` means *nothing else on the GPU*: no browser hardware acceleration, no ComfyUI, no other
+serve process. One engine at a time is a hard rule, enforced by the sidecar
+([architecture notes](ARCHITECTURE.md#one-sidecar-one-engine)).
+
+## Weights the page looks for
+
+Names move with engine versions, so treat these as "what this release was built against", and let
+the page's `/doctor` and the still-image model list tell you what is present on your machine.
+
+* video: `minimax_h3_fl2va_pruned_int8_convrot.safetensors` +
+  `minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors` (LoRA, `:1:fold`)
+* stills (H3-Image): `minimax_h3_image_pruned_int8_convrot.safetensors`
+* text encoder: the `qwen3vl_32b_minimax_h3_*` file named by the profile above
+
+A missing file is reported as missing, with the expected path — the page never pretends a mode is
+ready.
+
+## Optional neighbours
+
+**ComfyUI** — the Qwen Image 2.1 Turbo and Z-Image Turbo still modes submit a graph to a local
+ComfyUI (`COMFY_HOME`, port 8188) instead of using the Tela CLI. `hub\qwen21-t2i-workflow.json` and
+`hub\zimage-t2i-workflow.json` are the graphs; they are read from the sidecar's own folder, so they
+work wherever you clone this repo. Weight lookups span `ComfyUI\models` plus an optional
+`COMFY_MODELS_DIR` volume, which is how a models library on a second drive stays visible.
+
+**ffmpeg** — needed for any input format the engine cannot read natively (everything except `.mp4`
+and `.png`). Put `ffmpeg.exe` / `ffprobe.exe` on `PATH`, or set `FFMPEG_HOME`. Without them only
+`.mp4` and `.png` inputs can be upscaled; everything else is refused before a process starts.
+
+## Ports
+
+| Port | What | Configurable |
+|---|---|---|
+| `8796` | Telamisu page + sidecar | `HUB_PORT` / `TELAMISU_PORT`, `-Port`, `?port=` |
+| `8765` | Tela serve API | engine's own setting |
+| `8188` | ComfyUI | ComfyUI's own setting |
+
+All three bind to loopback. Telamisu has no authentication — see
+[SECURITY.md](../SECURITY.md).
+
+## Getting help with the engine
+
+Version, quantisation, checkpoint behaviour, VRAM errors from inside `tela.exe` and anything about
+weights belong to the engine's author, not this repository. Before opening an issue here, run
+`GET /doctor` and `GET /healthz`: if the sidecar reports the truth and the engine disagrees with
+it, the conversation belongs upstream.

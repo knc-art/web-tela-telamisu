@@ -1,0 +1,65 @@
+name: Bug report
+description: Something in Telamisu does not do what it claims
+labels: [bug, triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Telamisu is a localhost tool that one person runs on their own machine, so the more
+        specific you are, the faster this gets fixed. If the bug is really in the Tela engine
+        (`tela.exe`), take it upstream — this repo does not contain it. Run `GET /healthz` and
+        `GET /doctor` first and paste both.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you clicked, what you expected, what you got. Exact error text beats a paraphrase.
+      placeholder: |
+        1. Started the sidecar with hub\telamisu.bat
+        2. Opened Upscale studio, dropped a .mov in
+        3. Expected a RelayVSR pass; got "…".
+    validations: {required: true}
+  - type: textarea
+    id: healthz
+    attributes:
+      label: Output of GET /healthz and GET /doctor
+      description: Redact anything you do not want public. Do not paste render files or log lines containing personal paths you care about.
+      render: json
+      placeholder: Run http://127.0.0.1:8796/healthz and http://127.0.0.1:8796/doctor in the browser and paste the JSON.
+    validations: {required: true}
+  - type: input
+    id: version
+    attributes:
+      label: Telamisu version
+      description: In the page footer, and in the VERSION file.
+      placeholder: "1.0.0"
+    validations: {required: true}
+  - type: input
+    id: engine
+    attributes:
+      label: Tela engine version
+      description: From `tela --version`, or `/doctor`. Leave blank if the engine is not installed on this machine.
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Hardware and profile
+      description: GPU + VRAM, host RAM, which memory profile you start with, and where the models live (drive letters are fine, usernames are not).
+      placeholder: "32 GB VRAM, 128 GB RAM, dedicated profile, models on a second NVMe"
+    validations: {required: true}
+  - type: textarea
+    id: log
+    attributes:
+      label: Relevant log lines
+      description: The last ~20 lines of `%TELA_HOME%\logs\telamisu-hub.log`, or the engine log if the failure came from there.
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you post
+      options:
+        - label: I read SECURITY.md and I am running this on localhost only
+          required: true
+        - label: I could reproduce it more than once
+          required: false
+        - label: I could not run this against a real engine and am reporting a UI or docs problem
+          required: false
