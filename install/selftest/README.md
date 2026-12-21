@@ -1,0 +1,35 @@
+# Checks that need no graphics card, no engine and no download
+
+    powershell -NoProfile -ExecutionPolicy Bypass -File install\selftest\run.ps1
+
+Ten seconds, no questions asked. Exit code 0 means everything passed; anything else prints the failing
+script and the line that failed.
+
+These exist so the sentence **"this was tested"** in `docs/BOOTSTRAP.md` can be checked rather than
+trusted. Everything they cover is the part that does not need the engine: which file the launcher would
+pick, what the installer would ask, what `-Verify` would report. Nothing here proves a video renders —
+that needs a real card, and the repo says so plainly rather than implying otherwise.
+
+What each one guarantees before it starts: **no download, no `tela.exe`, no weight bytes, nothing written
+outside `%TEMP%`.** They never look at your real `models` folder, your real `hub\profile.txt` or your
+real install — each builds a fake machine in a throwaway folder, and deletes it at the end.
+
+| Script | What it puts under test |
+|---|---|
+| `parse-check.ps1` | every shipped script parses under Windows PowerShell 5.1, and `catalog.json` still has the shape the installer reads (files, the two video-model options, the goals, the disk thresholds) |
+| `sidecar-boot-test.ps1` | which video model actually boots. The three sidecar functions are lifted out of `hub/telamisu-server.ps1` by its own parser and run against a fake models folder: the answer in `profile.txt` beats the card, a four-bit answer whose file is missing falls back to int8 and says why, the LoRA suffix moves with the format, a small card running the 19.5 GB file warns on every start, a missing checkpoint blocks the boot and names the file. Also the RAM figure a still or an upscale is allowed to claim, and the quant a still starts with |
+| `verify-report-test.ps1` | the eight cases `-Verify` can meet — both formats installed, only one installed, what line 2 of `profile.txt` says about it, and nothing installed at all — so a pair mismatch produces a real sentence rather than a silent pass |
+| `prompts-test.ps1` | the questions themselves, with the keyboard replaced: Enter takes the default everywhere, `y`/`no`/`YES`/gibberish land where they should, a list accepts `2`, `1,3`, `all`, `none`; the single *Start* gate; and consented commands — a dry run never runs one, declining is allowed, yes runs exactly the printed line and reports its exit code |
+
+Two things these checks deliberately cannot do:
+
+- **they cannot prove a render works.** That needs the engine and a card. No script here claims it;
+  `docs/BOOTSTRAP.md` keeps a list of exactly what has and has not been run on real hardware;
+- **they cannot ask a real person.** `prompts-test.ps1` shadows the input function rather than piping
+  answers at the installer, because the installer refuses a redirected stdin on purpose — it will not
+  guess at an answer when nobody can type one. If you ever make it accept piped input, that refusal
+  test needs updating with it.
+
+Adding a check: one script in this folder that prints `PASS`/`FAIL` lines and ends with a summary line,
+exits non-zero on any failure, and gets its repo path from `$PSScriptRoot` (never an absolute path —
+CI fails the whole build on a machine-specific one). Add its name to `$tests` in `run.ps1`.

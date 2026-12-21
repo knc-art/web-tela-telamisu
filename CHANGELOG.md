@@ -45,9 +45,17 @@ point of the list is that every item is a bug somebody could actually hit on a s
   documented route, and it has **not** produced a finished video here on any card — see the honesty
   list in `docs/BOOTSTRAP.md`.
 
+- `install/selftest/run.ps1` — the checks that need no card, no engine and no download, now part of the
+  repo instead of one person's temp folder. Four scripts build a fake models folder, a fake
+  `profile.txt` and a person who types scripted answers, all under `%TEMP%`, and cover which video model
+  boots, what `-Verify` reports for each combination of files and profile lines, and every question the
+  installer asks. CI runs them on Windows PowerShell 5.1. `install/selftest/README.md` says what each
+  covers and what it structurally cannot prove.
+
 Tested by a dry run on one Windows 11 box, and by fetching one 0.56 GB file for real and deleting it
-again. No install has been completed by it yet and it has not seen a card under 24 GB. The limits are
-listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
+again — and re-runnable in ten seconds with `install\selftest\run.ps1`. No install has been completed by
+it yet and it has not seen a card under 24 GB. The limits are listed in
+[docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
 
 ### Fixed
 

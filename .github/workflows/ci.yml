@@ -52,6 +52,15 @@ jobs:
           if ($out) { Write-Host "::error::PowerShell 5.1 reported: $out"; exit 1 }
           Write-Host "PowerShell 5.1 parse clean"
 
+      - name: Installer behaviour, against a fake machine
+        run: |
+          # No GPU, no engine, no downloads: these build their own models folder, profile.txt and
+          # typed answers under %TEMP%. They are the evidence behind the tested claims in
+          # docs/BOOTSTRAP.md, so they run here too instead of only on one author's laptop.
+          # Under Windows PowerShell 5.1, the shell this actually ships on.
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File install/selftest/run.ps1 -Quiet
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::self-tests failed"; exit 1 }
+
       - name: Workflow templates are valid JSON
         run: |
           Get-ChildItem hub -Filter *.json | ForEach-Object {

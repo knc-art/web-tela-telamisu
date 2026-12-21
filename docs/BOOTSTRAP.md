@@ -229,6 +229,14 @@ settled and the design has no open questions left in it.
 
 Written down so nobody mistakes a plan screen for a working install.
 
+Most of what follows is re-runnable in ten seconds, by anybody, on a machine with none of this on it:
+
+    powershell -NoProfile -ExecutionPolicy Bypass -File install\selftest\run.ps1
+
+Four scripts that build a fake models folder, a fake `profile.txt` and a person who types scripted
+answers, all under `%TEMP%`: no engine, no card, no download, nothing of yours touched. See
+`install/selftest/README.md` for what each covers and what it structurally cannot prove.
+
 Proven on one Windows 11 box (RTX 5090, 127 GB RAM, two NVMe drives, no engine installed, ffmpeg
 present through winget), with `-Yes -DryRun`:
 
