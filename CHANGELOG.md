@@ -78,6 +78,22 @@ listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
   launcher and the sidecar, so the right settings for the machine are chosen once and nobody has to
   remember an environment variable. A file with only the profile line still works. `hub/telamisu.bat`
   no longer forces `dedicated` over it. The file is ignored by git — it describes the machine.
+- `hub\telamisu.bat` read *every* line of `profile.txt` into `HUB_PROFILE`, so the day that file carried
+  a second line the launcher would have started with the profile set to `w4a8`. It now stops at line one.
+- `-Verify` checked that a profile was saved but never that the video model it names is on disk. Moving a
+  `models` folder to a second PC — which `docs/INSTALL.md` tells people to do — left it reporting
+  everything fine while the launcher reached for a file that was not there. It now cross-checks line 2
+  against the files and says, in one sentence, which model you actually have and to run `install.bat` again.
+- A card under 12 GB that ends up running the 19.5 GB model now hears it at the moment it happens, on
+  every start — whether the 11 GB file was never installed or was declined on purpose. Said once in the
+  installer and forgotten at boot was the gap; the log line is the only place people look when a render
+  fails. Still a warning, never a refusal.
+- Declining a command told you the line was "also in install-log.txt to paste later", and then did not
+  write it there. Decisions that were declined are logged now, like the ones that were run.
+- The single *Start* approval asked through a raw `Read-Host`, outside the helpers every other question
+  uses, so it was the one question that did not say what it assumed or answer the same way twice. It goes
+  through `Read-Choice` now, deliberately uncached: pressing `e`, changing the goals and being asked again
+  must not replay the old answer.
 
 ### Docs
 

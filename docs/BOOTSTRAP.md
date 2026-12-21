@@ -251,6 +251,21 @@ present through winget), with `-Yes -DryRun`:
   taking it anyway is allowed — the installer warns about a spinning or USB drive and moves on.
 - the engine's installer line is printed and **not** run under `-DryRun`; declining a consented
   command prints the line and keeps going;
+- which video model actually boots was tested against real files on disk, not against a running engine:
+  the three sidecar functions were lifted out of `hub/telamisu-server.ps1` by its own parser and run
+  against a fake models folder, 24 ways — the answer in `profile.txt` wins over the card, a four-bit
+  answer whose file is missing falls back to int8 and says why, the LoRA suffix moves with the format, a
+  `small` card running the 19.5 GB file warns on every start (whether it was chosen or simply all that
+  was installed), a big card stays quiet, and a missing checkpoint blocks the boot and names the file;
+- `-Verify` was run the same way against eight combinations of "what is on disk" × "what line 2 says", so
+  the pair-mismatch case ("profile.txt asks for the 11 GB four-bit video model but it is not under …")
+  is a sentence the code really produces rather than one that was imagined;
+- the questions themselves were driven by replacing the keyboard, not by piping answers at the script
+  (a redirected stdin is refused on purpose — see step 1). 28 answers replayed through the real helpers:
+  Enter takes the default everywhere, `y`/`no`/`YES`/gibberish land where they should, a list accepts
+  `2`, `1,3`, `1 3`, `all`, `none`, and an off-the-end number keeps the ticked boxes; a dry run never
+  runs a consented command, declining is allowed, and saying yes runs exactly the line that was printed
+  and reports its exit code;
 - `-Verify` reports each check and exits 2 with the manual guide named; `-Uninstall` lists only what
   this installer wrote and deletes nothing without a typed `y`;
 - a `-DryRun` run leaves no folder behind — the models folder it offered to create was not created —

@@ -307,7 +307,9 @@ Then, in order:
    `int8` for the 19.5 GB one. Both belong to the *machine*, so the second PC usually wants different
    answers from the first; the launcher and the page both read that file, and `HUB_PROFILE` still wins
    if you set it. A file with only the first line is fine — the launcher then picks from the card and
-   from whichever pair is on disk.
+   from whichever pair is on disk. Copied a folder that only has one of the two? Then the second line
+   has to name the one you copied: `install.bat -Verify` compares the two and says so in one sentence
+   rather than letting the engine fail on a file that is not there.
 3. One engine per graphics card. Close ComfyUI while it renders — the two fight over VRAM and the
    loser dies.
 4. The page listens on `127.0.0.1` only, on purpose. It drives the card in the same box as the page,
@@ -457,6 +459,8 @@ The log file is `%LOCALAPPDATA%\tela\logs\telamisu-hub.log`.
 | "no Tela engine at …\bin\tela.exe" | Telamisu is looking in the wrong folder | step 5, or set `TELA_HOME` |
 | A red weights badge naming a file | that file is not in the folder the engine was told to use | put it in `%LOCALAPPDATA%\tela\models\<subfolder>` — mind the dot-folder gotcha in step 3 |
 | Engine starts then dies, out of memory | the card is too full | close ComfyUI and Chrome's hardware acceleration; try the `lite` profile |
+| Log: "this card will run the 19.5 GB one, which is bigger than its memory" | a small card is starting the big video model — the 11 GB pair was never installed, or was declined | it is a warning, not a stop: renders still start, they just spill and can fail. `install.bat` again and take the 11 GB pair if a video fails |
+| `-Verify`: "profile.txt asks for … but it is not under …" | the second line of `hub\profile.txt` names the other video model than the files on disk (common after copying a `models` folder) | run `install.bat` and pick the model you actually have, or fetch the other pair |
 | `preload_codecs degraded to disk` | RAM is tight | `lite` profile, or more free RAM; renders still finish |
 | Render fails around 90 % with a write error | disk full — spill files are greedy | free 20 GB; delete old `spill\` contents when nothing is rendering |
 | Upscale refuses your `.mov` / `.webm` | no ffmpeg | step 2 |

@@ -138,6 +138,27 @@ function Test-Yes {
     return [bool]$yes
 }
 
+function Read-Choice {
+    <# A question whose answers are more than yes/no - the single Start gate also takes "e".
+       Same house rules as Read-Answer: the default is shown, Enter takes it, a redirected stdin
+       is refused rather than guessed at, and nothing is cached unless you ask for a key (the
+       Start gate must not be cached: pressing e and getting the plan again has to ask afresh). #>
+    param([string]$Question, [string]$Default = '', [string]$Key = '')
+    if ($Key -and $script:Ui.Answers.ContainsKey($Key)) { return $script:Ui.Answers[$Key] }
+    $answer = $Default
+    if ($script:Ui.AutoYes) {
+        Write-Say ("(assumed) " + $Question + '  ->  ' + $(if ($Default) { $Default } else { '(blank)' })) 'DarkGray'
+        $script:Ui.Assumed += $Question
+    } elseif ($script:Ui.NonInteractive) {
+        Test-Interactive | Out-Null
+    } else {
+        $typed = Read-Host ('    ' + $Question)
+        if ([string]::IsNullOrWhiteSpace($typed)) { $answer = $Default } else { $answer = $typed.Trim().ToLower() }
+    }
+    if ($Key) { $script:Ui.Answers[$Key] = $answer }
+    return $answer
+}
+
 function Select-FromList {
     <# Pick one, or pick many. Returns the chosen objects.
        Items are @{ id; label; detail; gb; on } - gb and on drive the default set. #>
@@ -217,6 +238,9 @@ function Invoke-ConsentedCommand {
         $go = Test-Yes 'Run that now?' $false $Key
     }
     if (-not $go) {
+        # The log is the record of what was decided, and the sentence below promises the line can be
+        # found there later - so a declined command has to be written down too, not only a run one.
+        Write-InstallLog "DECLINED ($Title): $Command"
         if (-not $script:Ui.DryRun) {
             Write-Say 'Skipped. The line above is also in install-log.txt to paste later.' 'DarkGray'
         }

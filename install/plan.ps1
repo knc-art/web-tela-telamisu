@@ -239,8 +239,7 @@ function Approve-Plan {
         $script:Ui.Assumed += 'plan approval'
         $ans = 'y'
     } else {
-        $typed = Read-Host '    Start?  [y/N/e(dit the goals)]'
-        $ans = if ([string]::IsNullOrWhiteSpace($typed)) { 'n' } else { $typed.Trim().ToLower() }
+        $ans = Read-Choice 'Start?  [y/N/e(dit the goals)]' 'n'
     }
     Write-InstallLog ("plan approval: " + $ans)
     return $ans

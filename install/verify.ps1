@@ -74,11 +74,15 @@ function Get-VerifyReport {
         }
     }
     if (@($alts).Count -gt 0) {
-        $have = @()
+        $have = @(); $haveVar = @{}
         foreach ($a in $alts) {
             $hit = @()
             try { $hit = @(Get-ChildItem -LiteralPath $ModelsDir -Recurse -File -Filter $a.name -ErrorAction SilentlyContinue) } catch {}
-            if ($hit.Count -gt 0) { $have += ($a.which + ': ' + $a.name + ' (' + [math]::Round(($hit[0].Length / 1GB), 2).ToString() + ' GB)') }
+            if ($hit.Count -gt 0) {
+                $txt = ($a.which + ': ' + $a.name + ' (' + [math]::Round(($hit[0].Length / 1GB), 2).ToString() + ' GB)')
+                $have += $txt
+                $haveVar[$a.which] = $txt
+            }
         }
         if ($have.Count -eq 1) {
             $rows += @{ label = 'the boot checkpoint (one format is enough)'; verdict = 'ok'; detail = $have[0] }
@@ -113,8 +117,24 @@ function Get-VerifyReport {
         else { $rows += @{ label = 'hub\profile.txt'; verdict = 'no'; detail = ('says "' + $got + '" but this machine measured "' + $Profile + '"') } }
         $plines = @((Get-Content -LiteralPath $pf -ErrorAction SilentlyContinue) | ForEach-Object { ($_ -replace '^\s+|\s+$', '') } | Where-Object { $_ })
         $d2 = $(if ($plines.Count -gt 1) { $plines[1].ToLower() } else { '' })
-        if ($d2 -eq 'w4a8') { $rows += @{ label = 'which video model boots'; verdict = 'ok'; detail = 'the 11 GB four-bit pair (--quant dit=w4a8)' } }
-        elseif ($d2 -eq 'int8') { $rows += @{ label = 'which video model boots'; verdict = 'ok'; detail = 'the 19.5 GB int8 pair (--quant dit=int8)' } }
+        # The answer is only worth anything if the file it points at is really there - people move a
+        # models folder between PCs (docs/INSTALL.md tells them to), and then line 2 can lie.
+        $wantVar = $(if ($d2 -eq 'w4a8') { 'light' } elseif ($d2 -eq 'int8') { 'heavy' } else { '' })
+        $fmtName = @{ light = 'the 11 GB four-bit video model'; heavy = 'the 19.5 GB int8 video model' }
+        if ($wantVar -and $haveVar -and $haveVar.Count -gt 0) {
+            if ($haveVar.ContainsKey($wantVar)) {
+                $rows += @{ label = 'which video model boots'; verdict = 'ok'
+                            detail = ('profile.txt asks for ' + $fmtName[$wantVar] + ' and that file is there - ' + $haveVar[$wantVar]) }
+            } else {
+                $inst = @($haveVar.Keys | ForEach-Object { $fmtName[$_] }) -join ' and '
+                $rows += @{ label = 'which video model boots'; verdict = 'no'
+                            detail = ('profile.txt asks for ' + $fmtName[$wantVar] + ' but it is not under ' + $ModelsDir +
+                                      ' - only ' + $inst + ' is there. Run install.bat again and pick the model you actually have.') }
+            }
+        }
+        elseif ($d2 -eq 'w4a8') { $rows += @{ label = 'which video model boots'; verdict = 'note'; detail = 'the 11 GB four-bit pair (--quant dit=w4a8)' } }
+        elseif ($d2 -eq 'int8') { $rows += @{ label = 'which video model boots'; verdict = 'note'; detail = 'the 19.5 GB int8 pair (--quant dit=int8)' } }
+        elseif ($plines.Count -gt 1) { $rows += @{ label = 'which video model boots'; verdict = 'note'; detail = ('second line of profile.txt says "' + $plines[1] + '", which is not a model this launcher can boot') } }
         else { $rows += @{ label = 'which video model boots'; verdict = 'note'; detail = 'no second line in profile.txt, so the launcher picks from the card and from what is on disk' } }
     } else {
         $rows += @{ label = 'hub\profile.txt'; verdict = 'note'; detail = ('not written yet, so the launcher defaults to dedicated; measured ' + $Profile) }

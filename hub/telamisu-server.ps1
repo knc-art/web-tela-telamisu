@@ -1623,14 +1623,23 @@ function Get-EngineBootIssues {
     $missing = @(); $warnings = @()
     $p = $Profiles[$ProfileName]
     if ($null -eq $p) { return @{ missing = @("unknown profile '$ProfileName'"); warnings = $warnings } }
+    $dit = Get-EngineDitChoice -ProfileName $ProfileName
     $named = @(
-        @{ what = 'the engine checkpoint'; file = (Get-EngineDitChoice -ProfileName $ProfileName).checkpoint },
+        @{ what = 'the engine checkpoint'; file = $dit.checkpoint },
         @{ what = 'the 8-step LoRA';       file = (($EngineLora -split ':')[0]) },
         @{ what = ("the text encoder the '{0}' profile names" -f $ProfileName); file = $p.te }
     )
-    if ($ProfileName -in @('small', 'lite') -and $script:DitHint -ne 'int8' -and -not (Test-ModelPresent -Name $EngineCheckpointInt4)) {
-        $warnings += ('the 11 GB 4-bit checkpoint (' + $EngineCheckpointInt4 + ') is not installed: this card ' +
-                      'will run the 19.5 GB one, which is bigger than its memory and spills hard')
+    if ($ProfileName -in @('small', 'lite') -and $dit.checkpoint -eq $EngineCheckpoint) {
+        # Either the 11 GB file is missing or the person asked for the big one; both end up running a
+        # model bigger than this card, so say it at the moment it can still be acted on. Never refuse.
+        if ($script:DitHint -eq 'int8') {
+            $warnings += ('you picked the 19.5 GB video model on a card this size: it is bigger than its ' +
+                          'memory and spills hard. If a render fails with out of memory, run install.bat ' +
+                          'again and take the 11 GB pair.')
+        } else {
+            $warnings += ('the 11 GB 4-bit checkpoint (' + $EngineCheckpointInt4 + ') is not installed: this card ' +
+                          'will run the 19.5 GB one, which is bigger than its memory and spills hard')
+        }
     }
     foreach ($n in $named) {
         $found = $false
