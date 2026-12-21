@@ -74,6 +74,14 @@ LoRA suffix (`:branch` on the four-bit files, `:fold` on the int8 ones) and `--q
 together — the engine takes one `dit=` quantisation for a whole session and mixing the two formats in
 one command is how you get a checkpoint that loads and produces garbage.
 
+Those two budget columns are not only for the long-running engine. A still and an upscale are separate
+`tela render` runs started while serve is stopped, and they carry the `--ram` of the profile in use
+rather than a fixed `64gb`: a 16 GB laptop that promises 64 GB has its process killed by Windows where
+it should have spilled to the NVMe and been slow. A still's `--quant dit=` is read off the image
+checkpoint actually found in the models folder — the one this installer fetches is int8, and there is
+no four-bit image DiT to fetch — so it deliberately does not follow the video answer. One run, one
+quantisation, and the two runs load different DiTs.
+
 The profile the page opens with is resolved in this order — `-DefaultProfile`, then `HUB_PROFILE`,
 then the first line of `hub\profile.txt`, then `dedicated`. `/healthz` reports the result as
 `default_profile` and the page adopts it, so a small box needs nothing typed at all. The three

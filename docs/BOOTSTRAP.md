@@ -253,13 +253,18 @@ present through winget), with `-Yes -DryRun`:
   command prints the line and keeps going;
 - which video model actually boots was tested against real files on disk, not against a running engine:
   the three sidecar functions were lifted out of `hub/telamisu-server.ps1` by its own parser and run
-  against a fake models folder, 24 ways — the answer in `profile.txt` wins over the card, a four-bit
+  against a fake models folder, two dozen ways — the answer in `profile.txt` wins over the card, a four-bit
   answer whose file is missing falls back to int8 and says why, the LoRA suffix moves with the format, a
   `small` card running the 19.5 GB file warns on every start (whether it was chosen or simply all that
   was installed), a big card stays quiet, and a missing checkpoint blocks the boot and names the file;
 - `-Verify` was run the same way against eight combinations of "what is on disk" × "what line 2 says", so
   the pair-mismatch case ("profile.txt asks for the 11 GB four-bit video model but it is not under …")
   is a sentence the code really produces rather than one that was imagined;
+- the standalone render paths were checked the same way: the RAM figure a still or an upscale may
+  promise follows the profile in use (`small`→12 GB, `lite`→14 GB, `dedicated`→64 GB, a profile that
+  started wins over the file, an unrecognised one falls back), and the quant a still starts with is read
+  off the image checkpoint found rather than assumed — int8 for the file this installer fetches,
+  `w4a8` for a four-bit image file, and never int8-forced onto something else;
 - the questions themselves were driven by replacing the keyboard, not by piping answers at the script
   (a redirected stdin is refused on purpose — see step 1). 28 answers replayed through the real helpers:
   Enter takes the default everywhere, `y`/`no`/`YES`/gibberish land where they should, a list accepts

@@ -94,6 +94,15 @@ listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
   uses, so it was the one question that did not say what it assumed or answer the same way twice. It goes
   through `Read-Choice` now, deliberately uncached: pressing `e`, changing the goals and being asked again
   must not replay the old answer.
+- The still-image and upscale paths passed `--ram-budget 64gb` no matter what machine this was, while the
+  engine itself was given the profile's figure. On `small` — 12 GB of RAM asked for, on purpose — a photo
+  render was claiming five times the memory the box has, which is how a render that should spill to the
+  NVMe and be slow gets killed instead. Both now take the RAM figure from the profile being used
+  (`Get-EngineRamBudget`).
+- The still-image render hard-coded `--quant dit=int8`. Correct for the file this installer fetches, wrong
+  for any other image checkpoint the folder might hold, since `Get-ImageCheckpoint` returns whatever
+  `*image*.safetensors` is there. It reads the quant off the chosen file now. The video answer in
+  `profile.txt` still does not apply to a still, and `docs/ENGINE.md` says why in one paragraph.
 
 ### Docs
 

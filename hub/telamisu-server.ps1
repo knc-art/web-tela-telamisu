@@ -1064,6 +1064,32 @@ function Get-ImageCheckpoint {
     return $null
 }
 
+function Get-EngineRamBudget {
+    <# The RAM figure a standalone `tela render` line is allowed to claim. The serve line has taken
+       this from $Profiles for as long as there have been profiles; the still-image and upscale paths
+       had 64gb written into them, so a 16 GB laptop was telling the engine it owns four times the RAM
+       it has. On lite and small the entire idea is that the overflow streams off the NVMe instead, and
+       promising 64 GB is how that becomes a killed process rather than a slow render. Falls back to the
+       dedicated figure when profile.txt is missing or names something unknown. #>
+    $name = [string]$script:Profile          # last profile that actually started
+    if ($script:ProfileNames -notcontains $name) { $name = $DefaultProfile }
+    if ($script:ProfileNames -notcontains $name) { $name = 'dedicated' }
+    return $Profiles[$name].ram
+}
+
+function Get-ImageDitQuant {
+    <# --quant dit= for a CLI still. The still model this installer fetches is int8-only
+       (minimax_h3_image_pruned_int8_convrot.safetensors - there is no four-bit image DiT in the
+       catalog), so in practice this returns dit=int8. It is read off the file that was actually
+       picked rather than written into the command line, because Get-ImageCheckpoint will return any
+       *image*.safetensors the folder holds, and a four-bit DiT told it is int8 fails deep inside
+       tela.exe. Unrelated to the video choice in profile.txt: a still runs the image DiT, and one
+       --quant covers one run. #>
+    param([string]$Checkpoint)
+    if ($Checkpoint -match 'int4') { return 'dit=w4a8' }
+    return 'dit=int8'
+}
+
 function Get-UpscalerSpec {
     # UI alias -> upscaler checkpoint file name under the models root (tela resolves bare names).
     # 'relayvsr'  = RelayVSR x2 lightx2v INT8 (fast, ~3 s for a short clip)
@@ -1174,8 +1200,8 @@ function Start-ImageRenderProcess {
         '--seed', [string]$Seed,
         '--sampler', $Sampler,
         '--image-vae', 'auto',
-        '--quant', 'dit=int8',
-        '--ram-budget', '64gb',
+        '--quant', (Get-ImageDitQuant -Checkpoint $Checkpoint),
+        '--ram-budget', (Get-EngineRamBudget),
         '--spill-dir', $SpillDir,
         '--preview', 'off',
         '-o', $Dest
@@ -1201,7 +1227,7 @@ function Start-UpscaleProcess {
         '-i', $SrcFile,
         '--upscaler', $Upscaler,
         '--models', $ModelsDir,
-        '--ram-budget', '64gb',
+        '--ram-budget', (Get-EngineRamBudget),
         '--spill-dir', $SpillDir,
         '--preview', 'off',
         '-o', $Dest
@@ -3079,7 +3105,7 @@ function Handle-Request {
             }
             $inPath = $(if ($normPath) { $normPath } else { $srcPath })
             $targs = @('render', '-i', ('"' + $inPath + '"'), '--upscaler', $sp.spec,
-                       '--models', ('"' + $ModelsDir + '"'), '--ram-budget', '64gb',
+                       '--models', ('"' + $ModelsDir + '"'), '--ram-budget', (Get-EngineRamBudget),
                        '--spill-dir', ('"' + $SpillDir + '"'), '--preview', 'off')
             if ($tf.vram -ne 'auto') { $targs += @('--vram-budget', $tf.vram) }
             if (@($tf.flags).Count -gt 0) { $targs += @($tf.flags) }
