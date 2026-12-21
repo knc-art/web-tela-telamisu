@@ -46,20 +46,38 @@ point of the list is that every item is a bug somebody could actually hit on a s
   list in `docs/BOOTSTRAP.md`.
 
 - `install/selftest/run.ps1` — the checks that need no card, no engine and no download, now part of the
-  repo instead of one person's temp folder. Five scripts build a fake models folder, a fake
-  `profile.txt`, a person who types scripted answers and a downloader that writes a file of a chosen
-  size, all under `%TEMP%`, and cover which video model boots, what `-Verify` reports for each
-  combination of files and profile lines, every question the installer asks, and the download stage's
-  decisions after a transfer ends — right size renamed into place, short file refused, half file kept,
-  token kept off the screen. CI runs them on Windows PowerShell 5.1. `install/selftest/README.md` says
-  what each covers and what it structurally cannot prove.
+  repo instead of one person's temp folder. Six scripts build a fake models folder, a fake
+  `profile.txt`, a person who types scripted answers, a downloader that writes a file of a chosen size
+  and a stand-in program that warns on stderr while succeeding, all under `%TEMP%`, and cover which
+  video model boots, what `-Verify` reports for each combination of files and profile lines, every
+  question the installer asks, the download stage's decisions after a transfer ends — right size
+  renamed into place, short file refused, half file kept, token kept off the screen — and what every
+  screen says about a tool that talks on stderr. CI runs them on Windows PowerShell 5.1.
+  `install/selftest/README.md` says what each covers and what it structurally cannot prove.
 
 Tested by a dry run on one Windows 11 box, and by fetching one 0.56 GB file for real and deleting it
-again — and re-runnable in ten seconds with `install\selftest\run.ps1` (five scripts, 31 of them checks
-on the download stage alone). No install has been completed by it yet and it has not seen a card under
-24 GB. The limits are listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
+again — and re-runnable in ten seconds with `install\selftest\run.ps1` (six scripts, 109 checks: 31 of them on
+the download stage alone, 11 on what the screens say when a tool that works perfectly warns on
+stderr). No install has
+been completed by it yet and it has not seen a card under 24 GB. The limits are listed in
+[docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
 
 ### Fixed
+
+- **A healthy engine could be reported as broken.** `install/verify.ps1` runs `tela doctor` with its
+  stderr folded into the output, because that output is the detail the report shows — and Windows
+  PowerShell reads one line on stderr as a fatal error while a script runs under `'Stop'`, which this
+  installer does from its first line. The call therefore landed in its own `catch`, kept the exit code
+  of 1 that was sitting in the variable, and put `tela doctor — no — exit 1` on the `-Verify` screen
+  beside the engine's own reassurance quoted as the reason. Measured both ways against a program that
+  warns on stderr and exits 0: the old shape says `no (exit 1)`, the fixed one says `ok / exit 0`.
+
+- **The same mistake threw away what the engine had actually said.** `install/plan.ps1` asks a found
+  engine `pull --help` so the tier list comes from the engine rather than from `catalog.json`; an engine
+  printing that help on stderr was instead recorded as "did not run", the catalog used, and the engine
+  blamed for talking. Both places now judge an outside program by its exit code, the way every other
+  command in the installer already does, and a program that genuinely fails is still reported as failing
+  with its real code.
 
 - **The engine's own download could never run.** The `tela pull` lines were executed with
   `Invoke-Expression`, which reads a line as an *expression* — and `"C:\some path\tela.exe" pull video

@@ -233,10 +233,11 @@ Most of what follows is re-runnable in ten seconds, by anybody, on a machine wit
 
     powershell -NoProfile -ExecutionPolicy Bypass -File install\selftest\run.ps1
 
-Five scripts that build a fake models folder, a fake `profile.txt`, a person who types scripted answers
-and a downloader that writes a file of a chosen size, all under `%TEMP%`: no engine, no card, no
-download, nothing of yours touched. See
-`install/selftest/README.md` for what each covers and what it structurally cannot prove.
+Six scripts, 109 checks, that build a fake models folder, a fake `profile.txt`, a person who types
+scripted answers, a downloader that writes a file of a chosen size and a stand-in program that warns on
+stderr while doing its job perfectly, all under `%TEMP%`: no engine, no card, no download, nothing of
+yours touched. See `install/selftest/README.md` for what each covers and what it structurally cannot
+prove.
 
 Proven on one Windows 11 box (RTX 5090, 127 GB RAM, two NVMe drives, no engine installed, ffmpeg
 present through winget), with `-Yes -DryRun`:
@@ -262,7 +263,7 @@ present through winget), with `-Yes -DryRun`:
   command prints the line and keeps going;
 - which video model actually boots was tested against real files on disk, not against a running engine:
   the sidecar functions were lifted out of `hub/telamisu-server.ps1` by its own parser and run
-  against a fake models folder, thirty-odd ways — the answer in `profile.txt` wins over the card, a four-bit
+  against a fake models folder, 32 ways — the answer in `profile.txt` wins over the card, a four-bit
   answer whose file is missing falls back to int8 and says why, the LoRA suffix moves with the format, a
   `small` card running the 19.5 GB file warns on every start (whether it was chosen or simply all that
   was installed), a big card stays quiet, and a missing checkpoint blocks the boot and names the file;
@@ -275,7 +276,7 @@ present through winget), with `-Yes -DryRun`:
   off the image checkpoint found rather than assumed — int8 for the file this installer fetches,
   `w4a8` for a four-bit image file, and never int8-forced onto something else;
 - the questions themselves were driven by replacing the keyboard, not by piping answers at the script
-  (a redirected stdin is refused on purpose — see step 1). 28 answers replayed through the real helpers:
+  (a redirected stdin is refused on purpose — see step 1). 27 checks replay those answers through the real helpers:
   Enter takes the default everywhere, `y`/`no`/`YES`/gibberish land where they should, a list accepts
   `2`, `1,3`, `1 3`, `all`, `none`, and an off-the-end number keeps the ticked boxes; a dry run never
   runs a consented command, declining is allowed, and saying yes runs exactly the line that was printed
@@ -292,6 +293,13 @@ present through winget), with `-Yes -DryRun`:
   arguments at all, and a single line on stderr from `curl` or `winget` was fatal under the installer's
   `Stop` preference. Both are fixed — pulls now go to a child PowerShell, so the line printed is the
   line that runs, and external programs are judged by their exit code;
+  what the screens say about a tool that works perfectly but has something to complain about was driven
+  with a stand-in program that writes to stderr and exits 0 — 11 checks: `tela doctor` reports
+  `ok / exit 0` rather than quoting the warning as the failure, the engine's tier list is still read off
+  its `pull --help` even when that help lands on stderr, and a program that fails on stderr is still
+  reported as failing, with its real exit code. The same stand-in against the previous shape of that call
+  printed `no (exit 1)` for a healthy engine: a false alarm on the one screen people trust to be true, now
+  fixed and tested both ways;
 - `-Verify` reports each check and exits 2 with the manual guide named; `-Uninstall` lists only what
   this installer wrote and deletes nothing without a typed `y`;
 - a `-DryRun` run leaves no folder behind — the models folder it offered to create was not created —
