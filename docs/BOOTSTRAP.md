@@ -319,9 +319,17 @@ Not proven, and claimed nowhere:
   of system RAM: the installer would read 12 GB, clear the `lite` floor of 11 GB, pick `lite`, offer the
   11 GB four-bit pair first and ask that drive for roughly 41 GB free for video alone or 61 GB with
   stills ticked — that arithmetic is sound, the card has simply never been measured;
-- the four-bit route is the engine's own (`--quant dit=w4a8 --quant text=w4a8`, and `tela pull ref2va
-  --quant dit=w4a8 --quant text=w4a8`), read off its README and CLI docs — **never run here, and no
-  finished video has come out of Telamisu on a small card on either format**. The `w4a8` boot path,
-  the `:branch` LoRA suffix and the `--models` flag on `tela pull` are all doc-derived, so the first
-  run on a 12 GB card is the real test of this whole round; `install.bat -Verify` is what tells you
-  whether the file the launcher points at is actually on disk.
+- the four-bit route is the engine's own, read off its README and CLI docs, and its two halves are
+  worth keeping apart. **Fetching** it asks the engine for the format: `tela pull <tier> --yes
+  --gpu auto --models "<folder>" --quant dit=w4a8 --quant text=w4a8` for the 11 GB pair, `dit=int8
+  --quant text=int8` for the 19.5 GB one — the pair comes from `pull_quant` in `catalog.json`, which
+  copies the engine's published recipe. **Booting** it is different: the launcher passes `--quant dit=`
+  and, for the video decoder, its own `--quant vae-video-dec=int8` — because the text encoder it loads
+  is the file the profile names and the engine's own note is that one `--quant dit=` covers the session.
+  No `--quant text=` flag is ever passed by `hub/telamisu-server.ps1`, so the encoder runs at whatever
+  quant the engine's default picks for the file it opens. Neither form has been run here, and **no
+  finished video has come out of Telamisu on a small card on either format**. The `w4a8` boot path, the
+  `:branch` LoRA suffix and the `--models` flag
+  on `tela pull` are all doc-derived, so the first run on a 12 GB card is the real test of this whole
+  round; `install.bat -Verify` is what tells you whether the file the launcher points at is actually on
+  disk.

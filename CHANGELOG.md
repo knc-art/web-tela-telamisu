@@ -140,6 +140,13 @@ on the download stage alone). No install has been completed by it yet and it has
 
 ### Docs
 
+- `docs/BOOTSTRAP.md` keeps the two halves of the four-bit route apart, because they are two different
+  commands. What `tela pull` is asked to fetch follows the engine's published recipe
+  (`--quant dit=w4a8 --quant text=w4a8`, from `pull_quant` in `catalog.json`); what the launcher boots
+  with is `--quant dit=` plus its own `--quant vae-video-dec=int8`, and never `--quant text=` — the text
+  encoder it loads is the file the profile names. Saying the two were one thing made the four-bit path
+  look more settled than it is.
+
 - `docs/INSTALL.md`: the FL2VA checkpoint and LoRA are labelled as boot-required rather than an
   optional mode (+21.4 GB), there is a section for 8 GB cards with the engine's own measured peaks
   (7.43 GiB on an RTX 4090, 7.30 GiB on an RTX 3090) and a note that `preload_codecs degraded to
