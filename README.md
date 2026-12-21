@@ -26,14 +26,22 @@ output. You install it yourself, point `TELA_HOME` at it, and Telamisu drives it
 
 * **Windows** with **PowerShell 5.1** (ships with Windows). The sidecar is a plain user process —
   a localhost `HttpListener` needs no admin rights.
-* The **Tela engine** installed and working, with its weights. See
-  [docs/ENGINE.md](docs/ENGINE.md) — including how much RAM and VRAM it actually wants.
+* The **Tela engine** installed and working, with its weights. Starting from a clean machine,
+  follow [docs/INSTALL.md](docs/INSTALL.md) — it covers the engine install and the ~48 GB of
+  weights, neither of which this repository is allowed to hand you.
+  [docs/ENGINE.md](docs/ENGINE.md) is the reference for what each piece does.
 * Optional: a **ComfyUI** install for the two Comfy-backed still modes, and **ffmpeg** on `PATH`
   (or `FFMPEG_HOME`) for input formats Tela cannot read natively.
-* A GPU with roughly 24–32 GB VRAM and 64 GB+ host RAM for the video models. Below that the
-  engine will still start on the `lite` profile and spill to disk; it will just be slow.
+* **NVIDIA RTX 20 / 30 / 40 / 50** with 8 GB+ VRAM and about 120 GB of free disk — the engine needs
+  CUDA, so AMD cards, GTX 10/16 and integrated graphics are out. 16 GB+ VRAM and 64 GB+ host RAM is
+  the comfortable case for the default `dedicated` profile; below that start on `lite` and the engine
+  spills to disk — same output, slower.
+  [Check your card in 30 seconds](docs/INSTALL.md#0-will-this-run-on-this-pc).
 
 ## Run it
+
+Nothing installed yet? Use [docs/INSTALL.md](docs/INSTALL.md) instead — it starts from an empty
+machine. The four lines below assume the engine and its weights already exist somewhere on this PC:
 
 ```bat
 git clone https://github.com/knc-art/web-tela-telamisu.git
@@ -42,7 +50,9 @@ telamisu.bat
 ```
 
 The launcher finds the engine, creates its working folders, starts the sidecar and opens
-`http://127.0.0.1:8796/`. Stop everything with `telamisu-stop.bat`.
+`http://127.0.0.1:8796/`. An engine installed with the official one-liner lands in
+`%LOCALAPPDATA%\tela`, which the launcher probes, so that is usually zero-config. Stop everything
+with `telamisu-stop.bat`.
 
 If PowerShell blocks the script:
 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
@@ -75,7 +85,7 @@ hub/                    the app: page, sidecar, launchers, ComfyUI workflow temp
   telamisu-server.ps1   the local sidecar: engine lifecycle, CLI passes, file serving
   telamisu.bat          start     telamisu-stop.bat  stop
   *-workflow.json       ComfyUI graphs for the Qwen / Z-Image still modes
-docs/                   architecture, engine notes, history, brand rules
+docs/                   install guide, architecture, engine notes, history, brand rules
 assets/img/             the logo lockup (see the brand note below)
 .github/workflows/      CI: parse, validate and leak-check the shipped files
 VERSION                 the single source of the version number
@@ -97,7 +107,7 @@ sidecar deliberately does not proxy it.
 * **Code and documentation:** Apache License 2.0 — see [LICENSE](LICENSE). Copyright belongs to the
   authors listed in the git history.
 * **The Tela engine is not covered by that licence.** It is distributed by its own author under
-  BSL 1.1; this repo contains no part of it. Read its licence before you redistribute anything.
+  BUSL-1.1; this repo contains no part of it. Read its licence before you redistribute anything.
 * **The Telamisu name and logo artwork are not licensed by the Apache grant.** The logo lockup in
   `assets/img/` was drawn by KNC Studio for this project and stays proprietary — see
   [docs/BRAND.md](docs/BRAND.md).
@@ -115,5 +125,5 @@ please do not expose it to a network.
 
 ## Version
 
-`1.0.0` — the first public release. What came before it, in private, is
-[summarised here](docs/HISTORY.md).
+`1.0.1` — see [CHANGELOG.md](CHANGELOG.md). What came before the first public release, in private,
+is [summarised here](docs/HISTORY.md).

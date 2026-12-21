@@ -116,9 +116,10 @@ if ($Port -le 0) {
 }
 
 # ------------------------------------------------------------------ paths / constants
-# One source of truth for the number: the VERSION file in this repo's root folder. The matching
-# git tag (v1.0.0) carries the same value, so cutting a release is a one-line edit.
-$HubVersion = '1.0.0'
+# The number's source of truth is the VERSION file in this repo's root folder, which overrides the
+# fallback below at start-up. A release bump moves VERSION, this fallback, the `vX.Y.Z` tag and the
+# two version strings in telamisu.html — CI fails if the page <title> disagrees with VERSION.
+$HubVersion = '1.0.1'
 if ($PSScriptRoot) {
     $verFile = Join-Path (Split-Path -Parent $PSScriptRoot) 'VERSION'
     if (Test-Path -LiteralPath $verFile) {

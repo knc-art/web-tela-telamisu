@@ -7,6 +7,31 @@ All notable changes to Telamisu are documented here. The format follows
 The version number lives in [`VERSION`](VERSION) and is read by the sidecar at start-up, so a
 release bump is one line there plus a matching `vX.Y.Z` tag.
 
+## [1.0.1] - 2026-12-21
+
+A documentation release: no behaviour changed, only the version strings moved with the tag. The gap
+it closes is that the repository explained the code but never told a first-time visitor where the
+engine or the weights come from.
+
+### Added
+
+- `docs/INSTALL.md` — a setup guide written for someone who has installed none of this before: a
+  30-second hardware check with the exact command, the engine one-liner and where it lands,
+  `ffmpeg`, the weights (one checksummed `tela pull` command, then the optional per-mode files with
+  sizes and destinations), unblocking the launchers, the first render, a symptom → cause → fix
+  table, and what each licence actually permits. It also documents the trap where weights left in
+  Tela's own default `~\.tela\models` stay invisible to the launcher, which points the engine at
+  `%LOCALAPPDATA%\tela\models`.
+
+### Changed
+
+- README: the requirements now say what the engine needs (RTX 20/30/40/50, 8 GB+ VRAM, about 120 GB
+  of free disk, `lite` below that) instead of the memory footprint of this project's own tuned box,
+  and link the install guide from both Requirements and Run it. Licence spelled `BUSL-1.1`.
+- `docs/ENGINE.md`: the weight list gained the Ref2VA DiT and both video/audio VAEs, so following it
+  no longer produces an incomplete install; `uploads\` is described by what the page actually writes
+  there now that the Upscale studio is gone.
+
 ## [1.0.0] - 2026-12-20
 
 First public release. This is the code as it runs day to day, prepared for publication rather
@@ -48,4 +73,5 @@ than cut from a development branch, so it starts at 1.0.0 with a single commit.
   lands, but the images were not good enough to offer. Notes in
   [docs/HISTORY.md](docs/HISTORY.md).
 
+[1.0.1]: https://github.com/knc-art/web-tela-telamisu/releases/tag/v1.0.1
 [1.0.0]: https://github.com/knc-art/web-tela-telamisu/releases/tag/v1.0.0

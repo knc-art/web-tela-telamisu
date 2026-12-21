@@ -29,7 +29,7 @@ The engine lives in a working folder — `TELA_HOME` — with this shape:
   bin\tela.exe          the engine (never committed, never in this repo)
   models\               .safetensors weights you downloaded yourself
   output\               finished renders  ← the History panel reads this
-  uploads\              files you fed into the Upscale studio
+  uploads\              reference images and first frames you picked on the page
   spill\                engine disk spill (can be tens of GB)
   logs\                 serve-stdout.log, serve-stderr.log, telamisu-hub.log
 ```
@@ -82,10 +82,18 @@ serve process. One engine at a time is a hard rule, enforced by the sidecar
 Names move with engine versions, so treat these as "what this release was built against", and let
 the page's `/doctor` and the still-image model list tell you what is present on your machine.
 
-* video: `minimax_h3_fl2va_pruned_int8_convrot.safetensors` +
+* text encoder: the `qwen3vl_32b_minimax_h3_*` file named by the profile above — every mode needs it
+* video: `minimax_h3_ref2va_pruned_int8_convrot.safetensors` (Ref2VA / T2VA) or
+  `minimax_h3_fl2va_pruned_int8_convrot.safetensors` (FL2VA) +
   `minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors` (LoRA, `:1:fold`)
+* video and audio decoding, needed by both: `minimax_h3_video_vae_int8_convrot.safetensors`,
+  `minimax_h3_audio_vae_fp32.safetensors`
 * stills (H3-Image): `minimax_h3_image_pruned_int8_convrot.safetensors`
-* text encoder: the `qwen3vl_32b_minimax_h3_*` file named by the profile above
+* the ×2 pass from History: its RelayVSR checkpoint (the page names the file it wanted)
+
+The video set is one command — `tela pull ref2va --yes` fetches the DiT, text encoder and both video
+VAEs into `$TELA_MODELS` with checksums — see
+[INSTALL.md](INSTALL.md#3-download-the-weights) for the rest.
 
 A missing file is reported as missing, with the expected path — the page never pretends a mode is
 ready.
