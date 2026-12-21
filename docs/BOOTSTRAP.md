@@ -74,6 +74,7 @@ Modes worth having from day one, because they are what makes this testable:
 .\install.ps1 -Verify         re-check an existing install, change nothing
 .\install.ps1 -Repair         fetch only the files that are missing or the wrong size
 .\install.ps1 -Yes -Goal video,upscale -ModelsDir E:\tela\models -Profile auto
+.\install.ps1 -Profile lite   dedicated, lite or small; any other name is refused, nothing changes
 .\install.ps1 -Uninstall      list what it made, confirm, remove its own files
 ```
 
@@ -239,7 +240,7 @@ Most of what follows is re-runnable in under half a minute, by anybody, on a mac
 
     powershell -NoProfile -ExecutionPolicy Bypass -File install\selftest\run.ps1
 
-Eight scripts, 172 checks, that build a fake models folder, a fake `profile.txt`, a person who types
+Nine scripts, 223 checks, that build a fake models folder, a fake `profile.txt`, a person who types
 scripted answers, a machine with drives it does not have (a SATA SSD, a spinning backup disk, a USB
 stick, a network share), a downloader that writes a file of a chosen size and a stand-in program that
 warns on stderr while doing its job perfectly, all under `%TEMP%`: no engine, no card, no download,
@@ -323,11 +324,23 @@ present through winget), with `-Yes -DryRun`:
   refusal, a USB stick is never the suggestion while an internal drive exists, a machine reporting no
   drives at all still gets a folder and says why, and the space behind a folder nobody probed is
   measured live or admitted as unknown — a network share, and a typed path with no drive letter in it.
-  Two crashes came out of writing it: `Join-Path` refuses to name a folder on a drive it cannot see,
-  and `Split-Path -Qualifier` throws on a path with no drive letter, so anybody typing `my\models` at
-  the question would have stopped the installer with a red error where it should have asked again. Plan
-  paths are built as text now, and a folder with no drive letter keeps its spill folder beside it and
-  says so;
+  Three crashes came out of writing it: `Join-Path` refuses to name a drive it cannot see,
+  `Split-Path -Qualifier` throws on a path with no drive letter, so anybody typing `my\models` at the
+  question would have stopped the installer with a red error where it should have asked again, and
+  answering the drive list with Enter took the first character of the recommended path to name the
+  next question - `\` for a network share, an exception for a machine whose drives could not be read.
+  Plan paths are built as text now, the drive letter is read as text, a folder with no drive letter
+  keeps its spill folder beside it and says so, and a blank answer stops with one plain line pointing
+  at the manual guide rather than a stack trace;
+- the budget written into `hub/profile.txt` - the one thing this installer leaves on the machine - was
+  run against typed cards and against the launcher's own source, 51 checks: a card under 6 GB is a
+  stop sign rather than a budget, exactly 6 GB and 10 GB get the smallest budgets, 24 GB with 32 GB of
+  RAM is a shared box, `-ForceSmall` brings a 48 GB card down on purpose, and every name that table
+  can hand on is one of the three `hub/telamisu-server.ps1` keeps in `$script:ProfileNames`, which the
+  check reads out of that file so the two lists cannot drift apart. `install.ps1 -Profile banana` was
+  run for real: exit 1, the three usable names printed, the card never read, nothing written. Until
+  that check existed a made-up budget could be filed into `profile.txt` from the command line, after
+  which the launcher started every day on `dedicated` and never said so;
 - a `-DryRun` run leaves no folder behind — the models folder it offered to create was not created —
   and writes one file, its own `install-log.txt`, which git ignores;
 - one real file has been fetched by the installer's own fetch code: the 0.56 GB audio VAE,
