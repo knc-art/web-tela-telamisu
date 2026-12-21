@@ -27,6 +27,8 @@
   "disk": {
     "recommended_free_gb": 120,
     "minimum_free_gb": 70,
+    "spill_reserve_gb": 20,
+    "headroom_gb": 10,
     "why": "the weights, the engine's spill files and your finished videos all want the same fast drive",
     "space_note": "video on its own is about 34 GB with the 11 GB four-bit models or about 58 GB with the 19.5 GB ones; stills add about 21 GB. Spill files and finished videos want room on the same drive.",
     "ssd_note": "an SSD or NVMe is strongly preferred - the engine streams weights off this drive during every render, so a spinning disk makes every video slower even when it is half empty.",

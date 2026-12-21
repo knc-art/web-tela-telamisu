@@ -70,7 +70,7 @@ if ($Verify) {
 if ($Uninstall) {
     $Machine = Get-TelaMachine -RepoRoot $RepoRoot -Catalog $Catalog
     $mdir = $ModelsDir; if (-not $mdir) { $mdir = $Machine.default_models_dir }
-    Remove-InstallerFootprint -RepoRoot $RepoRoot -ModelsDir $mdir -SpillDir ((Split-Path -Qualifier $mdir) + '\tela-spill')
+    Remove-InstallerFootprint -RepoRoot $RepoRoot -ModelsDir $mdir -SpillDir (Get-SpillDir -ModelsDir $mdir)
     exit 0
 }
 
@@ -144,6 +144,7 @@ foreach ($d in $Machine.disks) {
     elseif ($d.media -eq 'usb') { $tag = 'USB - too slow' }
     Write-Fact ('drive ' + $d.letter) ($d.free_gb.ToString() + ' GB free of ' + $d.total_gb.ToString() + '   ' + $tag)
 }
+if ($Machine.default_models_note) { Write-Say $Machine.default_models_note 'DarkGray' }
 if (-not $ModelsDir) {
     # The drives are on the screen above, so the question is which one, not what to type. The
     # recommendation is only that: any drive can be picked, and the warnings below are printed
@@ -155,10 +156,10 @@ if (-not $ModelsDir) {
         elseif ($d.media -eq 'nvme') { $tag = 'NVMe: the best choice' }
         elseif ($d.media -eq 'usb') { $tag = 'USB: too slow, and easy to unplug mid-render' }
         $det = $tag + '   ' + $d.free_gb.ToString() + ' GB free'
-        if ($d.root -eq (Split-Path -Qualifier $Machine.default_models_dir) + '\') { $det += '   (recommended)' }
+        if ($d.root -eq (Get-PathQualifier -Path $Machine.default_models_dir) + '\') { $det += '   (recommended)' }
         $driveItems += @{ id = $d.letter; label = ($d.letter + '   ' + $d.free_gb.ToString() + ' GB free   ' + $tag);
                           detail = $det; gb = 0;
-                          on = ($d.root -eq (Split-Path -Qualifier $Machine.default_models_dir) + '\') }
+                          on = ($d.root -eq (Get-PathQualifier -Path $Machine.default_models_dir) + '\') }
     }
     if (@($driveItems).Count -gt 1) {
         $pickDrive = Select-FromList -Title ([string]$Catalog.disk.drive_question) -Items $driveItems -Key 'models_drive'
@@ -178,21 +179,42 @@ if (-not (Test-Path -LiteralPath $ModelsDir)) {
     } else { Stop-Install 'where the files go' 'no folder to work in.' '' }
 }
 try { $ModelsDir = (Resolve-Path -LiteralPath $ModelsDir).Path } catch { }
-$qual = (Split-Path -Qualifier $ModelsDir) + '\'
-foreach ($d in $Machine.disks) {
-    if ($d.root -ne $qual) { continue }
-    if ($d.media -eq 'hdd') { Write-Warn 'that drive spins. The engine streams weights from disk while it renders, so a hard drive makes every video slower even when there is plenty of room.' }
-    if ($d.media -eq 'usb') { Write-Warn 'a USB drive is too slow and too easy to unplug. Pick a drive inside the machine.' }
-    if ($d.free_gb -lt [double]$Catalog.disk.minimum_free_gb) {
-        Write-Warn ('only ' + $d.free_gb.ToString() + ' GB free; the weights alone want about ' + [string]$Catalog.disk.minimum_free_gb + ' GB, plus room for spill files and your finished videos.')
+$dv = Get-DriveFree -Path $ModelsDir -Disks $Machine.disks
+if (-not $dv.ok) {
+    # No silent skip: the download is priced below whatever the drive turns out to be, so the
+    # person choosing it is the one who has to know we could not check the room.
+    Write-Warn ('free space could not be checked for that folder - ' + $dv.note + '. The plan below still prices every file, so the room on it is yours to judge.')
+} else {
+    if ($dv.media -eq 'hdd') { Write-Warn 'that drive spins. The engine streams weights from disk while it renders, so a hard drive makes every video slower even when there is plenty of room.' }
+    if ($dv.media -eq 'usb') { Write-Warn 'a USB drive is too slow and too easy to unplug. Pick a drive inside the machine.' }
+    if ($dv.free_gb -lt [double]$Catalog.disk.minimum_free_gb) {
+        Write-Warn ('only ' + $dv.free_gb.ToString() + ' GB free; the weights alone want about ' + [string]$Catalog.disk.minimum_free_gb + ' GB, plus room for spill files and your finished videos.')
         if (-not (Test-Yes 'Use that drive anyway?' $false 'disk_room' -OnAutoYes)) {
             Stop-Install 'where the files go' 'you would rather not run tight on that drive. Free room on it, or pick another one - run install.bat again and choose a different drive.' 'What you need'
         }
     }
-    if ($d.media -eq 'hdd' -or $d.media -eq 'usb') {
+    if ($dv.media -eq 'hdd' -or $dv.media -eq 'usb') {
         Write-Say 'You picked this drive, so we go with it - just know a render can take two or three times as long on one of these.' 'DarkGray'
     }
-    Write-Fact 'spill files' (((Split-Path -Qualifier $ModelsDir) + '\tela-spill') + '   same drive, on purpose') 'DarkGray'
+    if ($dv.note) { Write-Say $dv.note 'DarkGray' }
+}
+Write-Fact 'spill files' ((Get-SpillDir -ModelsDir $ModelsDir) + '   same drive, on purpose') 'DarkGray'
+if (-not $DryRun -and (Test-Path -LiteralPath $ModelsDir)) {
+    # One byte is all it takes to find out. Better to hear it here than four hundred gigabytes
+    # into a download that a read-only folder, a full disk or an administrator-owned path kills.
+    $probeFile = Join-Path $ModelsDir ('.tela-write-check-' + $PID + '-' + (Get-Random) + '.tmp')
+    $writable = $true
+    $whyNot = ''
+    try {
+        Set-Content -LiteralPath $probeFile -Value 'x' -ErrorAction Stop
+        Remove-Item -LiteralPath $probeFile -Force -ErrorAction Stop
+    } catch { $writable = $false; $whyNot = $_.Exception.Message }
+    if (-not $writable) {
+        Write-Warn ('nothing could be written to ' + $ModelsDir + ' - ' + $whyNot + '. A folder that is read-only, full, or owned by an administrator stops every download.')
+        if (-not (Test-Yes 'Use that folder anyway?' $false 'folder_write' -OnAutoYes)) {
+            Stop-Install 'where the files go' 'that folder cannot be written to. Run install.bat again and pick a folder you can write into.' 'What you need'
+        }
+    }
 }
 
 # ---------------------------------------------------------------- step 4: goal

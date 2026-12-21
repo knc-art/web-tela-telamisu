@@ -141,6 +141,106 @@ function Get-DiskInfo {
     return $rows
 }
 
+function Select-DefaultModelsDir {
+    <# Which drive to RECOMMEND for the models folder, the rule from docs/BOOTSTRAP.md in one
+       place: the biggest fast disk with recommended_free_gb free, then the biggest fast disk
+       at all, then the biggest disk. Recommendation only, never a refusal - the caller always
+       asks, warns about what it sees and then goes with the answer, because the machine is
+       theirs. Pure: it works on a disk table, so it can be tested against drives that are not
+       attached to this machine. Returns @{ dir; letter; note } and the note is the sentence the
+       screen should say about the pick. #>
+    param($Disks, $Catalog)
+    $want = 120.0
+    $floor = 70.0
+    if ($Catalog) {
+        if ($Catalog.disk.recommended_free_gb) { $want = [double]$Catalog.disk.recommended_free_gb }
+        if ($Catalog.disk.minimum_free_gb) { $floor = [double]$Catalog.disk.minimum_free_gb }
+    }
+    $all = @($Disks | Where-Object { $_ })
+    $fast = @($all | Where-Object { $_.fixed -and ($_.media -eq 'nvme' -or $_.media -eq 'ssd') } |
+              Sort-Object { [double]$_.free_gb } -Descending)
+    $fixed = @($all | Where-Object { $_.fixed } | Sort-Object { [double]$_.free_gb } -Descending)
+    $any = @($all | Sort-Object { [double]$_.free_gb } -Descending)
+    $pick = $null
+    $note = ''
+    if (@($fast | Where-Object { [double]$_.free_gb -ge $want }).Count -gt 0) {
+        $pick = @($fast | Where-Object { [double]$_.free_gb -ge $want } | Sort-Object { [double]$_.free_gb } -Descending)[0]
+        $note = ($pick.letter + ': has the most room of the fast drives here - ' + $pick.free_gb.ToString() + ' GB free, which is the amount this app likes.')
+    }
+    elseif (@($fast).Count -gt 0) {
+        $pick = @($fast)[0]
+        if ([double]$pick.free_gb -ge $floor) {
+            $note = ($pick.letter + ': is the fastest drive here and has room for the weights - ' + $pick.free_gb.ToString() + ' GB free, under the ' + $want.ToString() + ' GB this app likes, so watch the space once videos start piling up.')
+        } else {
+            $note = ($pick.letter + ': is the fastest drive here but only ' + $pick.free_gb.ToString() + ' GB free. The weights want about ' + $floor.ToString() + ' GB, so they may not all fit - another drive, or room made on this one, is worth it.')
+        }
+    }
+    elseif (@($fixed).Count -gt 0) {
+        $pick = @($fixed)[0]
+        $note = ('no fast drive could be found on this machine. ' + $pick.letter + ': has the most room - ' + $pick.free_gb.ToString() + ' GB free. The engine reads weights off this drive during every render, so expect videos to take longer.')
+    }
+    elseif (@($any).Count -gt 0) {
+        $pick = @($any)[0]
+        $note = ('only removable drives here. ' + $pick.letter + ': has the most room - ' + $pick.free_gb.ToString() + ' GB free. A drive that can be unplugged mid-render is the one way to lose a download.')
+    }
+    else {
+        # Nothing readable at all. Say so, and offer a folder inside the profile rather than
+        # invent a drive letter - the caller still asks, and the person can type anything.
+        $base = $env:LOCALAPPDATA
+        if (-not $base) { $base = $env:USERPROFILE }
+        $dir = $(if ($base) { $base.TrimEnd('\') + '\tela\models' } else { '' })
+        return @{ dir = $dir; letter = ''; note = 'no drive could be read on this machine, so your user profile is suggested instead.' }
+    }
+    # Plain text, not Join-Path: that one insists the drive already exists, and this folder is
+    # usually one we are about to make on a drive nobody has put a folder on yet.
+    return @{ dir = ([string]$pick.root + 'tela\models'); letter = [string]$pick.letter; note = $note }
+}
+
+function Get-DriveFree {
+    <# Free space of the drive a folder lives on. The table the probe built is used when the
+       drive is in it; otherwise the drive is read live, because a drive added after the probe
+       ran, or one Get-Volume refused to open, still has to be paid for. Returns @{ ok; letter;
+       free_gb; total_gb; media; note } and ok=false means we cannot tell - which the caller has
+       to say out loud instead of quietly printing nothing. #>
+    param([string]$Path, $Disks)
+    $out = @{ ok = $false; letter = ''; free_gb = 0.0; total_gb = 0.0; media = 'unknown'; note = '' }
+    if (([string]$Path) -match '^\\\\[^\\]+\\') {
+        # Split-Path reports no qualifier for these, and 'no drive letter' would be a poor
+        # answer for the one kind of path where that is not the interesting part.
+        $out.note = 'that is a network share, and free space there is decided by whoever serves it'
+        return $out
+    }
+    $qual = ''
+    try { $qual = [string](Split-Path -Qualifier $Path) } catch { $qual = '' }
+    if (-not $qual) {
+        $out.note = 'there is no drive letter in that path, so free space cannot be measured'
+        return $out
+    }
+    $letter = $qual -replace ':', ''
+    foreach ($d in @($Disks)) {
+        if ("$($d.letter)" -ne $letter) { continue }
+        $out.ok = $true
+        $out.letter = $letter
+        $out.free_gb = [double]$d.free_gb
+        $out.total_gb = [double]$d.total_gb
+        $out.media = [string]$d.media
+        return $out
+    }
+    try {
+        $pd = Get-PSDrive -Name $letter -PSProvider FileSystem -ErrorAction Stop
+        if ($null -eq $pd.Free) { throw 'no free space reported' }
+        $out.ok = $true
+        $out.letter = $letter
+        $out.free_gb = [math]::Round(([double]$pd.Free / 1GB), 1)
+        $out.total_gb = [math]::Round((([double]$pd.Used + [double]$pd.Free) / 1GB), 1)
+        $out.note = 'read just now - this drive was not in the list the installer showed earlier'
+        return $out
+    } catch {
+        $out.note = ('free space on ' + $letter + ': could not be read')
+        return $out
+    }
+}
+
 function Find-Engine {
     <# Engine home, in the same order the launcher probes, so the installer and the
        page can never disagree about which tela.exe they mean. #>
@@ -271,13 +371,11 @@ function Get-TelaMachine {
     $m.engine   = Find-Engine -RepoRoot $RepoRoot
     $m.ffmpeg   = Find-Ffmpeg
     $m.comfy    = Find-ComfyUI
-    $home_guess = $null
-    foreach ($d in @($m.disks | Where-Object { $_.media -eq 'nvme' -and $_.fixed } | Sort-Object free_gb -Descending)) {
-        $home_guess = (Join-Path ($d.root + 'tela') 'models'); break
-    }
-    if (-not $home_guess) { $home_guess = (Join-Path $env:LOCALAPPDATA 'tela\models') }
-    $m.default_models_dir = $home_guess
-    $m.inventory = Get-ModelsInventory -ModelsDir $home_guess -Catalog $Catalog
+    $def = Select-DefaultModelsDir -Disks $m.disks -Catalog $Catalog
+    $m.default_models_dir = $def.dir
+    $m.default_models_letter = $def.letter
+    $m.default_models_note = $def.note
+    $m.inventory = Get-ModelsInventory -ModelsDir $def.dir -Catalog $Catalog
     $vram = 0
     foreach ($c in @($m.gpu.cards)) { if ([int]$c.vram_mb -gt $vram) { $vram = [int]$c.vram_mb } }
     $m.vram_gb = [math]::Round(($vram / 1024), 1)

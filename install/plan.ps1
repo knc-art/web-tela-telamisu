@@ -51,6 +51,35 @@ function Get-EngineTruth {
     return $t
 }
 
+function Join-PlainPath {
+    <# Text-only path building. Join-Path insists the drive already exists, and the plan is
+       priced before a single folder is made - on a drive that was unplugged between the question
+       and here, that turned into a red error instead of the plain numbers the person is reading. #>
+    param([string]$Dir, [string]$Sub, [string]$File)
+    $p = ([string]$Dir).TrimEnd('\')
+    if ($Sub)  { $p += '\' + ([string]$Sub).Trim('\') }
+    if ($File) { $p += '\' + ([string]$File).Trim('\') }
+    return $p
+}
+
+function Get-PathQualifier {
+    <# The drive part of a path ('D:'), or '' when the path has no drive in it.
+       Split-Path throws on a path with no drive rather than answering, and somebody typing
+       'my\models' at the question used to stop the installer with a red error. #>
+    param([string]$Path)
+    try { return [string](Split-Path -Qualifier $Path) } catch { return '' }
+}
+
+function Get-SpillDir {
+    <# The engine's scratch folder, always on the drive the weights live on: spill written to a
+       second drive, or over a stick, is what makes a render crawl. Text only - nothing here
+       creates anything, and the plan is priced before any folder exists. #>
+    param([string]$ModelsDir)
+    $q = Get-PathQualifier -Path $ModelsDir
+    if (-not $q) { return (Join-PlainPath -Dir $ModelsDir -Sub 'tela-spill') }
+    return ($q + '\tela-spill')
+}
+
 function New-InstallPlan {
     <# Returns:
          files    ordered rows @{ id label path route state gb note }
@@ -67,13 +96,24 @@ function New-InstallPlan {
     if (-not $EngineTruth) { $EngineTruth = @{ tiers = @(); notes = @() } }
     $p = @{
         models_dir = $ModelsDir
-        spill      = ((Split-Path -Qualifier $ModelsDir) + '\tela-spill')
+        spill      = (Get-SpillDir -ModelsDir $ModelsDir)
         files = @(); pull = @(); direct = @(); notes = @()
         total_gb = 0.0; present_gb = 0.0; fetch_gb = 0.0
         profile = $ProfileName
         budgets = $Catalog.profiles.($ProfileName)
     }
-    if ($p.spill -eq $ModelsDir) { $p.spill = (Join-Path $ModelsDir '..\spill') }
+    $pQual = Get-PathQualifier -Path $ModelsDir
+    if (-not $pQual) {
+        # A path with no drive letter in it, so the drive is whatever this is running on.
+        # Spill goes beside the models folder and the plan says so out loud.
+        $p.notes += 'the models folder has no drive letter in it, so the spill folder goes beside it, on whichever drive that turns out to be'
+    }
+    elseif (([string]$ModelsDir).TrimEnd('\', '/') -eq $pQual) {
+        # The models folder IS the whole drive, so the spill folder sits at its root next to
+        # whatever else lives there. Said out loud rather than quietly filed under ..\, which
+        # would land the engine's scratch files outside the folder the person chose.
+        $p.notes += 'the models folder is the whole drive, so the spill folder goes at its root - your other files on that drive share it'
+    }
 
     # Which video model to take: the caller's answer, or the catalog's pick for this profile. One
     # answer covers TWO files - the boot checkpoint and the video checkpoint have to be the same
@@ -123,7 +163,7 @@ function New-InstallPlan {
         $row = @{
             id   = $f.id
             label = $(if ($f.filename) { $f.filename } else { '(found from the engine)' })
-            path = $(if ($f.filename) { Join-Path (Join-Path $ModelsDir $f.subdir) $f.filename } else { $ModelsDir })
+            path = $(if ($f.filename) { Join-PlainPath -Dir $ModelsDir -Sub $f.subdir -File $f.filename } else { $ModelsDir })
             route = 'direct'
             state = 'to fetch'
             gb = $gb
@@ -217,12 +257,20 @@ function Show-Plan {
     if (@($Plan.pull_quant).Count -gt 0) { $qTxt = '  with ' + ((@($Plan.pull_quant) | ForEach-Object { '--quant ' + $_ }) -join ' ') }
     Write-Fact 'to get'   ($Plan.fetch_gb.ToString() + ' GB' + $(if ($Plan.pull.Count -gt 0) { '  (of which the engine pulls: ' + (@($Plan.pull) -join ', ') + $qTxt + ')' } else { '' })) 'Cyan'
     foreach ($n in $Plan.notes) { Write-Warn $n }
-    $free = 0.0
-    foreach ($d in $Machine.disks) { if ($d.root -eq (Split-Path -Qualifier $Plan.models_dir) + '\') { $free = $d.free_gb } }
-    if ($free -gt 0) {
-        $after = [math]::Round($free - $Plan.fetch_gb - 20, 1)
-        Write-Fact 'that drive' ($free.ToString() + ' GB free now, about ' + $after.ToString() + ' GB free afterwards')
-        if ($after -lt 10) { Write-Warn 'that leaves very little room for finished videos and spill files - consider a bigger drive or fewer goals' }
+    # The arithmetic a person actually decides with, printed whether or not the drive was in the
+    # list the probe read earlier. Numbers missing here would read as "nothing to report".
+    $reserve = 20.0
+    $headroom = 10.0
+    if ($Machine.catalog -and $Machine.catalog.disk.spill_reserve_gb) { $reserve = [double]$Machine.catalog.disk.spill_reserve_gb }
+    if ($Machine.catalog -and $Machine.catalog.disk.headroom_gb) { $headroom = [double]$Machine.catalog.disk.headroom_gb }
+    $dv = Get-DriveFree -Path $Plan.models_dir -Disks $Machine.disks
+    if (-not $dv.ok) {
+        Write-Warn ('free space after the download cannot be worked out - ' + $dv.note)
+    } else {
+        $after = [math]::Round($dv.free_gb - $Plan.fetch_gb - $reserve, 1)
+        $what = 'drive ' + $dv.letter
+        Write-Fact $what ($dv.free_gb.ToString() + ' GB free now, about ' + $after.ToString() + ' GB free afterwards')
+        if ($after -lt $headroom) { Write-Warn ('that leaves ' + $after.ToString() + ' GB for finished videos and the engine''s spill files, under the ' + $headroom.ToString() + ' GB worth keeping. A bigger drive or fewer goals would be kinder - this one still works.') }
     }
     return $true
 }
