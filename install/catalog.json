@@ -1,0 +1,165 @@
+{
+  "catalog_version": 1,
+  "catalog_date": "2026-12-20",
+  "purpose": "FALLBACK MANIFEST. When tela.exe is present the installer asks the engine instead of trusting this file: `tela pull --help` for the tiers it can fetch, `tela doctor --json` for what it can see, and a directory scan of the models folder for what is already there. This catalog exists for the one moment when the engine is not installed yet and we still have to tell the user what it is going to cost them.",
+  "honesty": [
+    "approx_gb values are rounded from the vendor pages, not measured hashes. Nothing here is a checksum.",
+    "No file in this list is hosted, mirrored or proxied by this repository. Every url is the vendor's own page or Hugging Face, fetched by your machine, at your request.",
+    "Where a tier exists in `tela pull`, the installer prefers that route because the engine verifies its own checksums. The direct links are only for files no pull tier covers.",
+    "A licence-gated repository needs your own free Hugging Face account and login. The installer uses HF_TOKEN from your environment for the current session and never writes it to a file."
+  ],
+  "size_tolerance": 0.03,
+  "engine": {
+    "name": "tela",
+    "docs": "https://github.com/sfumato-ai/tela",
+    "installer_command": "irm https://raw.githubusercontent.com/sfumato-ai/tela/main/install.ps1 | iex",
+    "installer_url": "https://raw.githubusercontent.com/sfumato-ai/tela/main/install.ps1",
+    "default_home": "$env:LOCALAPPDATA\\tela",
+    "probe_order": ["$env:TELA_HOME", "<repo>\\tela-home.txt", "$env:LOCALAPPDATA\\tela", "$env:USERPROFILE\\tela", "C:\\tela", "tela on PATH"],
+    "licence": "Business Source License 1.1 - third-party software, never committed here"
+  },
+  "ffmpeg": {
+    "winget_command": "winget install -e --id Gyan.FFmpeg",
+    "winget_id": "Gyan.FFmpeg",
+    "also_accepts": "ffmpeg.exe and ffprobe.exe on PATH, or FFMPEG_HOME pointing at a folder holding both"
+  },
+  "disk": {
+    "recommended_free_gb": 120,
+    "minimum_free_gb": 70,
+    "why": "the weights, the engine's spill files and your finished videos all want the same fast drive"
+  },
+  "profiles": {
+    "dedicated": {
+      "vram": "28gb", "ram": "64gb", "gpu_limit": 85,
+      "text_encoder": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "needs_vram_gb": 24, "needs_ram_gb": 55,
+      "blurb": "nothing else on the GPU - no browser acceleration, no ComfyUI"
+    },
+    "lite": {
+      "vram": "10gb", "ram": "14gb", "gpu_limit": 40,
+      "text_encoder": "qwen3vl_32b_minimax_h3_int4.safetensors",
+      "needs_vram_gb": 11, "needs_ram_gb": 14,
+      "blurb": "a mid card, or a machine that stays in daily use"
+    },
+    "small": {
+      "vram": "7gb", "ram": "12gb", "gpu_limit": 40,
+      "text_encoder": "qwen3vl_32b_minimax_h3_int4.safetensors",
+      "needs_vram_gb": 6, "needs_ram_gb": 12,
+      "blurb": "8-10 GB cards; budgets sit under the card on purpose so it cannot ask for more than it has"
+    }
+  },
+  "profile_floor_vram_gb": 6,
+  "goals": [
+    { "id": "video", "label": "Video from a photo, or from text alone", "detail": "Ref2VA and T2VA - the main thing people want", "adds": ["ref2va.int8"], "gb": 21.0, "default_on": true },
+    { "id": "firstframe", "label": "First-frame and last-frame video (FL2VA)", "detail": "already needed to boot, so it costs nothing extra", "adds": [], "gb": 0, "default_on": true },
+    { "id": "stills", "label": "Still images (H3-Image)", "detail": "needs 20.6 GB more, and ComfyUI for two of its buttons", "adds": ["image.int8", "image.vae"], "gb": 20.6, "default_on": false },
+    { "id": "upscale", "label": "The x2 upscale button in History", "detail": "RelayVSR checkpoints, a few GB; the page greys the button out without them", "adds": ["upscale.relayvsr"], "gb": 3.0, "default_on": false }
+  ],
+  "files": [
+    {
+      "id": "boot.fl2va_dit", "role": "boot", "goals": [], "profiles": [],
+      "subdir": "diffusion_models", "filename": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "approx_gb": 19.5, "enabled": true, "gated": false,
+      "hf_repo": "Comfy-Org/MiniMax-H3", "hf_path": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/diffusion_models",
+      "pull_tier": null,
+      "note": "The engine boots from THIS file whatever mode you press, because the launcher starts serve with --checkpoint set to it. Not an optional extra."
+    },
+    {
+      "id": "boot.fl2v_lora", "role": "boot", "goals": [], "profiles": [],
+      "subdir": "loras", "filename": "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+      "approx_gb": 1.8, "enabled": true, "gated": false,
+      "hf_repo": "Comfy-Org/MiniMax-H3", "hf_path": "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/loras",
+      "pull_tier": null,
+      "note": "Folded into the boot checkpoint with --lora ...:1:fold. Eight steps instead of thirty."
+    },
+    {
+      "id": "boot.video_vae", "role": "boot", "goals": [], "profiles": [],
+      "subdir": "vae", "filename": "minimax_h3_video_vae_int8_convrot.safetensors",
+      "approx_gb": 2.6, "enabled": true, "gated": false,
+      "hf_repo": "Comfy-Org/MiniMax-H3", "hf_path": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/vae",
+      "pull_tier": "ref2va",
+      "note": "Turns the maths into pixels. Missing = a warning at boot, and no video."
+    },
+    {
+      "id": "boot.audio_vae", "role": "boot", "goals": [], "profiles": [],
+      "subdir": "vae", "filename": "minimax_h3_audio_vae_fp32.safetensors",
+      "approx_gb": 0.6, "enabled": true, "gated": false,
+      "hf_repo": "Comfy-Org/MiniMax-H3", "hf_path": "vae/minimax_h3_audio_vae_fp32.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/vae",
+      "pull_tier": "ref2va",
+      "note": "The sound in the video. Silent video is possible; a corrupt file is not."
+    },
+    {
+      "id": "te.int8", "role": "profile", "goals": [], "profiles": ["dedicated"],
+      "subdir": "text_encoders", "filename": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "approx_gb": 25.28, "enabled": true, "gated": false,
+      "hf_repo": "Comfy-Org/MiniMax-H3", "hf_path": "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/text_encoders",
+      "pull_tier": "ref2va",
+      "note": "Highest fidelity. The dedicated profile names this file, so it must exist before that profile can start."
+    },
+    {
+      "id": "te.int4", "role": "profile", "goals": [], "profiles": ["lite", "small"],
+      "subdir": "text_encoders", "filename": "qwen3vl_32b_minimax_h3_int4.safetensors",
+      "approx_gb": 14.73, "enabled": true, "gated": false,
+      "hf_repo": "sfumato-ai/MiniMax-H3-INT4", "hf_path": "text_encoders/qwen3vl_32b_minimax_h3_int4.safetensors",
+      "url": "https://huggingface.co/sfumato-ai/MiniMax-H3-INT4",
+      "pull_tier": "ref2va",
+      "note": "10.5 GB lighter than int8 and quicker at reading your prompt. The lite and small profiles name THIS file - the guide used to never mention it."
+    },
+    {
+      "id": "ref2va.int8", "role": "goal", "goals": ["video"], "profiles": [],
+      "subdir": "diffusion_models", "filename": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+      "approx_gb": 21.0, "enabled": true, "gated": false,
+      "hf_repo": "Comfy-Org/MiniMax-H3", "hf_path": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/diffusion_models",
+      "pull_tier": "ref2va",
+      "note": "The model behind photo-to-video and text-to-video. `tela pull ref2va --yes` fetches it with checksums, and --gpu auto picks the pack for your card."
+    },
+    {
+      "id": "ref2va.int4", "role": "optional", "goals": ["video"], "profiles": ["small", "lite"],
+      "subdir": "diffusion_models", "filename": "minimax-h3-ref2va-int4.safetensors",
+      "approx_gb": 11.77, "enabled": false, "gated": false,
+      "hf_repo": "sfumato-ai/MiniMax-H3-INT4", "hf_path": "diffusion_models/minimax-h3-ref2va-int4.safetensors",
+      "url": "https://huggingface.co/sfumato-ai/MiniMax-H3-INT4",
+      "pull_tier": null,
+      "note": "OFF BY DEFAULT. 11.8 GB instead of 21.0 and 34-43% lower VRAM, but the launcher passes --quant dit=int8 today, so no button loads this file. -DryRun lists it as the option it would take once that is a setting."
+    },
+    {
+      "id": "image.int8", "role": "goal", "goals": ["stills"], "profiles": [],
+      "subdir": "diffusion_models", "filename": "minimax_h3_image_pruned_int8_convrot.safetensors",
+      "approx_gb": 19.5, "enabled": true, "gated": false,
+      "hf_repo": "Comfy-Org/MiniMax-H3-Image", "hf_path": "diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/tree/main/diffusion_models",
+      "pull_tier": null,
+      "note": "Still images. Some repositories on Hugging Face ask you to agree to a licence page before they let a file through."
+    },
+    {
+      "id": "image.vae", "role": "goal", "goals": ["stills"], "profiles": [],
+      "subdir": "vae", "filename": "ostris_h3_image_vae_fp16.safetensors",
+      "approx_gb": 1.1, "enabled": true, "gated": false,
+      "hf_repo": "ostris/ostris_h3_image_vae", "hf_path": "ostris_h3_image_vae_fp16.safetensors",
+      "url": "https://huggingface.co/ostris/ostris_h3_image_vae",
+      "pull_tier": null,
+      "note": "Companion VAE for the still-image model."
+    },
+    {
+      "id": "upscale.relayvsr", "role": "goal", "goals": ["upscale"], "profiles": [],
+      "subdir": "diffusion_models", "filename": null,
+      "approx_gb": 3.0, "enabled": true, "gated": false,
+      "hf_repo": null, "hf_path": null,
+      "url": "https://github.com/sfumato-ai/tela#native-2d3d-upscaling---upscaler--relayvsr--seedvr2",
+      "pull_tier": null,
+      "discover_from_engine": true,
+      "note": "The RelayVSR filenames move with engine versions, so this catalog does not guess them: with an engine present the installer reads `tela doctor --json` and the engine README section linked here. Without one, the plan says the x2 button stays grey until you add it, and points at docs/INSTALL.md."
+    }
+  ],
+  "comfyui": {
+    "policy": "detect-only: find it, record the path, and if it is not there say which two still-image buttons stay grey. Never install it, never move its files.",
+    "docs": "https://docs.comfy.org/installation/comfyui_portable_windows",
+    "note": "One engine per graphics card. ComfyUI must be closed while a render runs or the two fight over VRAM."
+  }
+}
