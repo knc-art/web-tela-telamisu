@@ -1,0 +1,341 @@
+# ---------------------------------------------------------------------------
+#  Telamisu bootstrap installer
+#
+#  Run install.bat, or .\install.ps1 in a terminal. This file only sequences the
+#  steps; the work lives in install\probe.ps1, prompts.ps1, plan.ps1, fetch.ps1 and
+#  verify.ps1.
+#
+#      .\install.ps1                  ask me everything
+#      .\install.ps1 -DryRun          probe and print the plan, download nothing
+#      .\install.ps1 -Verify          re-check an existing install, change nothing
+#      .\install.ps1 -Repair          fetch only what is missing or the wrong size
+#      .\install.ps1 -Yes -Goal video,upscale -ModelsDir E:\tela\models -Profile auto
+#      .\install.ps1 -Uninstall       list what it made, confirm, remove
+#
+#  It never installs over the network on our behalf: nothing is hosted here, every
+#  byte comes from the engine's own installer or from Hugging Face, from your
+#  machine, after you said yes to the printed command. No admin rights, no service,
+#  no scheduled task, no firewall rule, nothing to anyone but 127.0.0.1.
+# ---------------------------------------------------------------------------
+[CmdletBinding()]
+param(
+    [switch]$DryRun,
+    [switch]$Verify,
+    [switch]$Repair,
+    [switch]$Yes,
+    [switch]$Uninstall,
+    [string]$Goal = '',
+    [string]$ModelsDir = '',
+    [string]$Profile = 'auto',
+    [string]$EngineHome = '',
+    [switch]$AllowSlow
+)
+
+$ErrorActionPreference = 'Stop'
+$RepoRoot = $PSScriptRoot          # install.ps1 sits at the repo root; its modules in install\
+
+$ModDir = Join-Path $PSScriptRoot 'install'
+foreach ($m in @('prompts', 'probe', 'plan', 'fetch', 'verify')) {
+    $f = Join-Path $ModDir ($m + '.ps1')
+    if (-not (Test-Path -LiteralPath $f)) { Write-Host ("missing " + $f); exit 1 }
+    . $f
+}
+
+$LogPath = Join-Path $RepoRoot 'install-log.txt'
+Initialize-Ui -AutoYes:$Yes -DryRun:$DryRun -LogPath $LogPath
+$Catalog = Read-InstallCatalog
+
+Write-Host ''
+Write-Host '  Telamisu setup' -ForegroundColor Cyan
+Write-Host '  a video studio that runs on this machine and nowhere else' -ForegroundColor DarkGray
+Write-Host ''
+
+# ----------------------------------------------------------------- mode: verify
+if ($Verify) {
+    Write-Host 'Checking an existing install. Nothing here changes anything.' -ForegroundColor Cyan
+    $Machine = Get-TelaMachine -RepoRoot $RepoRoot -Catalog $Catalog
+    $prof = $Profile
+    if ($prof -eq 'auto') { $prof = (Select-InstallProfile -Machine $Machine -Catalog $Catalog).profile }
+    $mdir = $ModelsDir
+    if (-not $mdir) { $mdir = $Machine.default_models_dir }
+    $bad = Show-VerifyReport -Rows (Get-VerifyReport -Machine $Machine -Catalog $Catalog -ModelsDir $mdir -Profile $prof -RepoRoot $RepoRoot)
+    if ($bad -eq 0) { Write-Host 'Looks good.' -ForegroundColor Green; exit 0 }
+    Write-Host ($bad.ToString() + ' thing(s) need attention. The manual guide: docs\INSTALL.md') -ForegroundColor Yellow
+    Write-Host ('Full detail in ' + $LogPath)
+    exit 2
+}
+
+# -------------------------------------------------------------- mode: uninstall
+if ($Uninstall) {
+    $Machine = Get-TelaMachine -RepoRoot $RepoRoot -Catalog $Catalog
+    $mdir = $ModelsDir; if (-not $mdir) { $mdir = $Machine.default_models_dir }
+    Remove-InstallerFootprint -RepoRoot $RepoRoot -ModelsDir $mdir -SpillDir ((Split-Path -Qualifier $mdir) + '\tela-spill')
+    exit 0
+}
+
+# --------------------------------------------------------------- step 0: hello
+Write-Step 0 'Before we start'
+Write-Say 'What this will change on this machine:' 'White'
+Write-Host '    1  the engine (tela) - if it is not here yet, its own installer from its own site'
+Write-Host '    2  ffmpeg - if missing, through winget, the package manager already in Windows'
+Write-Host '    3  model files in a folder you pick, downloaded by this PC from Hugging Face'
+Write-Host '    4  one small text file, hub\profile.txt, telling the launcher which memory budgets to use'
+Write-Host '    5  a log of everything this installer did, in install-log.txt'
+Write-Say 'What it will never do:' 'White'
+Write-Host '    -  no administrator rights, no service, no scheduled task, no firewall rule'
+Write-Host '    -  no port open to your network: this is 127.0.0.1 only, with no password'
+Write-Host '    -  no hosting: we store no engine and no model file, and nothing is deleted behind your back'
+Write-Say ('Weights and videos are large: about ' + [string]$Catalog.disk.recommended_free_gb + ' GB free on a fast drive is comfortable.') 'DarkGray'
+if (-not (Test-Yes 'Continue?' $false 'go' -OnAutoYes)) { Write-Host 'Stopped, nothing touched.'; exit 0 }
+
+# ---------------------------------------------------------------- probe once
+$Machine = Get-TelaMachine -RepoRoot $RepoRoot -Catalog $Catalog
+if (@($Machine.errors).Count -gt 0) {
+    Write-Say ('(a few things on this machine could not be read: ' + ((@($Machine.errors) | Select-Object -First 3) -join '; ') + ' - harmless, it just has less to go on)') 'DarkGray'
+}
+
+# ---------------------------------------------------------------- step 1: GPU
+Write-Step 1 'The graphics card'
+if ($Machine.gpu.cards.Count -eq 0) {
+    Stop-Install 'the graphics card' 'no display adapter was found, and this needs an NVIDIA card (RTX 20, 30, 40 or 50 series).' 'What you need'
+}
+foreach ($c in $Machine.gpu.cards) {
+    Write-Fact 'card' ($c.name + '   ' + [math]::Round(($c.vram_mb / 1024), 1).ToString() + ' GB   driver ' + $c.driver)
+}
+if ($Machine.gpu.note) { Write-Warn $Machine.gpu.note }
+if ($Machine.gpu_count -gt 1) { Write-Warn ('this machine has ' + $Machine.gpu_count + ' cards - one engine per card, so run one studio and leave the other to other work') }
+Write-Fact 'VRAM read by' $Machine.gpu.source 'DarkGray'
+$pick = Select-InstallProfile -Machine $Machine -Catalog $Catalog
+if ($Profile -ne 'auto') { $pick = @{ profile = $Profile; why = 'you named it with -Profile' } }
+if ($pick.profile -eq 'too_small') {
+    Write-Warn $pick.why
+    if (-not $AllowSlow) {
+        Stop-Install 'the graphics card' ('below the floor the engine can start at. Pass -AllowSlow if you want to try it anyway, and expect long renders.') 'What you need'
+    }
+    Write-Say '-AllowSlow was given, so continuing with the smallest budgets.' 'Yellow'
+    $pick = @{ profile = 'small'; why = '-AllowSlow on a card under the floor' }
+}
+Write-Fact 'profile' ($pick.profile + ' - ' + $pick.why) 'Cyan'
+
+# ------------------------------------------------------------- step 2: RAM/CPU
+Write-Step 2 'Memory and CPU'
+Write-Fact 'RAM' ($Machine.ram.total_gb.ToString() + ' GB installed, ' + $Machine.ram.free_gb.ToString() + ' GB free now')
+Write-Fact 'CPU cores' $Machine.ram.cores.ToString()
+Write-Fact 'page file' ([math]::Round(($Machine.ram.pagefile_mb / 1024), 1).ToString() + ' GB allocated')
+Write-Fact 'weights' ($pick.profile + ' budgets: ' + $Catalog.profiles.($pick.profile).blurb) 'DarkGray'
+$shared = $false
+if (-not $Repair) {
+    $shared = Test-Yes 'Will anything heavy be open while it renders? (a game, ComfyUI, video editing)' $false 'shared'
+    if ($shared -and $pick.profile -eq 'dedicated') {
+        $pick = @{ profile = 'lite'; why = 'you said other heavy things stay open, so the budgets come down' }
+        Write-Fact 'profile now' ('lite - ' + $pick.why) 'Cyan'
+    }
+}
+
+# ----------------------------------------------------------------- step 3: disk
+Write-Step 3 'Where the files go'
+foreach ($d in $Machine.disks) {
+    $tag = $d.media
+    if ($d.media -eq 'hdd') { $tag = 'spinning disk - slow for this' }
+    elseif ($d.media -eq 'nvme') { $tag = 'NVMe - good' }
+    elseif ($d.media -eq 'usb') { $tag = 'USB - too slow' }
+    Write-Fact ('drive ' + $d.letter) ($d.free_gb.ToString() + ' GB free of ' + $d.total_gb.ToString() + '   ' + $tag)
+}
+if (-not $ModelsDir) {
+    Write-Say ('Best pick: ' + $Machine.default_models_dir) 'White'
+    $ModelsDir = Read-Answer 'Where should the model files live?' $Machine.default_models_dir 'models_dir'
+}
+if (-not (Test-Path -LiteralPath $ModelsDir)) {
+    if (Test-Yes ('Create ' + $ModelsDir + '?') $true 'mkmodels') {
+        if (-not $DryRun) { New-Item -ItemType Directory -Path $ModelsDir -Force | Out-Null }
+    } else { Stop-Install 'where the files go' 'no folder to work in.' '' }
+}
+try { $ModelsDir = (Resolve-Path -LiteralPath $ModelsDir).Path } catch { }
+$qual = (Split-Path -Qualifier $ModelsDir) + '\'
+foreach ($d in $Machine.disks) {
+    if ($d.root -ne $qual) { continue }
+    if ($d.media -eq 'hdd') { Write-Warn 'that drive spins. The engine streams weights from disk while it renders, so a hard drive makes every video slower even when there is plenty of room.' }
+    if ($d.media -eq 'usb') { Write-Warn 'a USB drive is too slow and too easy to unplug. Pick a drive inside the machine.' }
+    if ($d.free_gb -lt [double]$Catalog.disk.minimum_free_gb) { Write-Warn ('only ' + $d.free_gb.ToString() + ' GB free; the weights alone want about ' + [string]$Catalog.disk.minimum_free_gb + ' GB, plus room for spill files and your finished videos.') }
+    Write-Fact 'spill files' (((Split-Path -Qualifier $ModelsDir) + '\tela-spill') + '   same drive, on purpose') 'DarkGray'
+}
+
+# ---------------------------------------------------------------- step 4: goal
+Write-Step 4 'What you want to make'
+$goalItems = @()
+foreach ($g in @($Catalog.goals)) {
+    $on = [bool]$g.default_on
+    if ($Repair) { $on = $true }
+    if ($Goal -and -not $Repair) {
+        $on = (@(($Goal -split '[, ]+' | Where-Object { $_ })) -contains $g.id)
+    }
+    $goalItems += @{ id = $g.id; label = $g.label; detail = $g.detail; gb = $g.gb; on = $on }
+}
+$Goals = Select-FromList -Title 'Tick what you want. Each line says what it costs.' -Items $goalItems -Multi -Key 'goals'
+if (@($Goals).Count -eq 0) { Write-Warn 'nothing ticked, so only the files the engine needs to boot will be fetched.' }
+if ($Machine.comfy.found) {
+    Write-Fact 'ComfyUI' ('found at ' + (@($Machine.comfy.paths)[0]) + '   (detected only - this installer never touches it)') 'DarkGray'
+    Write-Warn 'close ComfyUI while a render runs: one engine per graphics card, and the two fight over the same memory.'
+} elseif (@($Goals | ForEach-Object { $_.id }) -contains 'stills') {
+    Write-Say 'No ComfyUI here. The two still-image buttons that need it stay grey until you add it; docs\INSTALL.md section 10 shows how, and this installer will not do it for you.' 'DarkGray'
+}
+
+# ----------------------------------------------------------- step 5: reuse
+Write-Step 5 'Already downloaded somewhere?'
+$have = Read-Answer 'Do another PC or a folder already hold these weights? Give a path or a network share, or press Enter for no.' '' 'reuse'
+if ($have) {
+    if (Test-Path -LiteralPath $have) {
+        Write-Say ('Reading what is in there before downloading anything: ' + $have) 'White'
+        $Machine.inventory = Get-ModelsInventory -ModelsDir $have -Catalog $Catalog
+        if (Test-Yes ('Use that folder as the models folder instead of ' + $ModelsDir + '?') $true 'reuse_as') {
+            $ModelsDir = $have
+            Write-Fact 'models folder' $ModelsDir 'Cyan'
+        } else {
+            Write-Say 'Then the copies will be fetched fresh into the folder you chose.' 'DarkGray'
+        }
+    } else {
+        Write-Say 'That path is not reachable from here right now.' 'Yellow'
+        $rc = 'robocopy "' + $have + '" "' + $ModelsDir + '" /E /COPY:DAT /DCOPY:DAT /R:2 /W:5 /NP /MT:8'
+        Invoke-ConsentedCommand -Title 'Copy the folder instead of downloading it again' -Command $rc `
+            -Explain 'robocopy resumes and does not re-copy files that already match. Then run this installer again and it will see the files.' | Out-Null
+    }
+}
+
+# ---------------------------------------------------------- step 6: the engine
+Write-Step 6 'The engine (tela)'
+if ($EngineHome) {
+    $found = Find-Engine -RepoRoot $RepoRoot
+    $exeGuess = Join-Path $EngineHome 'bin\tela.exe'
+    if (Test-Path -LiteralPath $exeGuess) { $Machine.engine = @{ found = $true; home = $EngineHome; exe = $exeGuess; how = '-EngineHome'; other = @() } }
+}
+if ($Machine.engine.found) {
+    Write-Fact 'found' $Machine.engine.exe
+    Write-Fact 'how' $Machine.engine.how 'DarkGray'
+    foreach ($o in @($Machine.engine.other)) { Write-Warn ('another copy in ' + $o + ' - the one above is the one the launcher will use') }
+} else {
+    Write-Say 'No engine on this machine yet.' 'White'
+    Write-Say ('It is third-party software under the Business Source License, downloaded from its own site by you, at your request. We keep no copy.') 'DarkGray'
+    $ran = Invoke-ConsentedCommand -Title 'Install the engine with its own installer' `
+        -Command $Catalog.engine.installer_command `
+        -Explain ('its page: ' + $Catalog.engine.docs + ' - the line above is printed in full before anything runs') `
+        -Key 'engine_consent'
+    if ($ran -and -not $DryRun) {
+        $again = Find-Engine -RepoRoot $RepoRoot
+        if ($again.found) { $Machine.engine = $again; Write-Fact 'now at' $again.exe 'Green' }
+    }
+    if (-not $Machine.engine.found -and -not $DryRun) {
+        Stop-Install 'the engine' 'the installer ran but no bin\tela.exe turned up, so there is nothing to fetch weights with.' 'Install the engine'
+    }
+}
+
+# -------------------------------------------------------- step 7: ffmpeg
+Write-Step 7 'ffmpeg'
+if ($Machine.ffmpeg.found) {
+    Write-Fact 'found' ($Machine.ffmpeg.ffmpeg + '   (' + $Machine.ffmpeg.how + ')')
+} else {
+    Write-Say 'ffmpeg turns the finished frames into an MP4 with sound. Not on this machine yet.' 'White'
+    Invoke-ConsentedCommand -Title 'Install ffmpeg with winget' -Command $Catalog.ffmpeg.winget_command `
+        -Explain 'winget ships with Windows 10 and 11. ffmpeg itself is free software from its own project.' `
+        -Key 'ffmpeg_consent' | Out-Null
+    if (-not $DryRun) {
+        $f2 = Find-Ffmpeg
+        if ($f2.found) { $Machine.ffmpeg = $f2; Write-Fact 'now at' $f2.ffmpeg 'Green' }
+        else { Write-Warn 'still not on PATH - a new terminal window usually picks it up. The engine also accepts FFMPEG_HOME.' }
+    }
+}
+
+# ----------------------------------------------------------- step 8: the plan
+Write-Step 8 'The plan'
+$truth = @{ tiers = @(); notes = @() }
+if ($Machine.engine.found -and $Machine.engine.exe) { $truth = Get-EngineTruth -Exe $Machine.engine.exe -Catalog $Catalog }
+$ShowInt4 = ($pick.profile -eq 'small' -or $pick.profile -eq 'lite')
+$tries = 0
+$approved = 'n'
+while ($true) {
+    $Plan = New-InstallPlan -Machine $Machine -Catalog $Catalog -Goals $Goals -ProfileName $pick.profile `
+                            -ModelsDir $ModelsDir -EngineTruth $truth -ShowInt4:$ShowInt4
+    Show-Plan -Plan $Plan -Machine $Machine -Goals $Goals | Out-Null
+    if ($Repair) { Write-Say 'Repair mode: files already in place are left alone, only the gaps are fetched.' 'Cyan' }
+    $approved = Approve-Plan -Plan $Plan
+    if ($DryRun) {
+        Write-Host ''
+        Write-Say 'Dry run finished: nothing was downloaded, nothing was written, no file was changed.' 'Cyan'
+        exit 0
+    }
+    if ($approved -eq 'y' -or $approved -eq $true) { break }
+    if ($approved -eq 'e' -and $tries -lt 3) {
+        $tries++
+        Write-Say 'Change the goals, then the plan is recalculated.' 'White'
+        $Goals = Select-FromList -Title 'Tick again.' -Items $goalItems -Multi
+        $Goals = @($Goals | ForEach-Object {
+            $g = $_
+            $fresh = $Catalog.goals | Where-Object { $_.id -eq $g.id }
+            if ($fresh) { $fresh } else { $g }
+        })
+        $script:Ui.Answers.Remove('goals')
+        continue
+    }
+    Write-Host 'Stopped before any download. Nothing on this machine changed.'
+    Write-Host ('The plan above is saved in ' + $LogPath)
+    exit 0
+}
+
+# ----------------------------------------------------------- step 9: fetch
+Write-Step 9 'Downloading'
+$fetched = Install-Weights -Plan $Plan -Machine $Machine -Catalog $Catalog
+
+# ------------------------------------------------------------ step 10: wire
+Write-Step 10 'Wiring the launcher to this machine'
+$pfPath = Join-Path $RepoRoot 'hub\profile.txt'
+if (Test-Path -LiteralPath $pfPath) {
+    $now = ((Get-Content -LiteralPath $pfPath -TotalCount 1) -replace '^\s+|\s+$', '')
+    if ($now -and $now -ne $pick.profile) { Write-Warn ('hub\profile.txt currently says "' + $now + '"') }
+}
+if ($DryRun) {
+    Write-Say ('(dry run) would write ' + $pfPath + ' with: ' + $pick.profile) 'DarkGray'
+} else {
+    Set-Content -LiteralPath $pfPath -Value $pick.profile -Encoding ASCII
+    Write-Say ('hub\profile.txt  ->  ' + $pick.profile) 'Green'
+}
+if ($Machine.engine.found) {
+    $hint = Join-Path $RepoRoot 'tela-home.txt'
+    if ($EngineHome -or $Machine.engine.how -notin @('the engine installer default', 'TELA_HOME')) {
+        if ($DryRun) { Write-Say ('(dry run) would write tela-home.txt with ' + $Machine.engine.home) 'DarkGray' }
+        else {
+            Set-Content -LiteralPath $hint -Value $Machine.engine.home -Encoding ASCII
+            Write-Say ('tela-home.txt  ->  ' + $Machine.engine.home) 'Green'
+        }
+    }
+}
+Write-Say ('spill folder the engine will use: ' + $Plan.spill) 'DarkGray'
+
+# --------------------------------------------------------- step 11: verify
+Write-Step 11 'Does it actually work'
+$bad = 0
+if ($DryRun) {
+    Write-Say '(dry run: no checks that need the files, and nothing was written)' 'DarkGray'
+} else {
+    $inv2 = Get-ModelsInventory -ModelsDir $ModelsDir -Catalog $Catalog
+    $Machine.inventory = $inv2
+    $rows = Get-VerifyReport -Machine $Machine -Catalog $Catalog -ModelsDir $ModelsDir -Profile $pick.profile -RepoRoot $RepoRoot
+    $bad = Show-VerifyReport -Rows $rows
+    if ($bad -gt 0) {
+        Write-Say 'The manual guide walks through each of these: docs\INSTALL.md' 'White'
+        if (Test-Yes 'Show the last lines of the log?' $true 'logtail') {
+            Get-Content -LiteralPath $LogPath -Tail 25 | ForEach-Object { Write-Host ('      ' + $_) -ForegroundColor DarkGray }
+        }
+    }
+}
+
+# ------------------------------------------------------------ step 12: done
+Write-Step 12 'Done'
+Write-Say 'Start it with hub\telamisu.bat - double-click it, or run it from a terminal.' 'White'
+Write-Host '    the page opens at http://127.0.0.1:8796/ on this machine only'
+Write-Host ('    finished videos land in ' + (Join-Path $RepoRoot 'output'))
+Write-Host '    the first video is the slow one: the weights load from disk, then they are cached'
+Write-Fact 're-check later' "$RepoRoot\install.ps1 -Verify".Replace("$RepoRoot\", '.\') 'DarkGray'
+Write-Fact 'the manual path' 'docs\INSTALL.md, which stays correct whatever this installer does' 'DarkGray'
+if ($bad -gt 0) { Write-Say ($bad.ToString() + ' check(s) above still need attention.') 'Yellow'; exit 2 }
+if ($DryRun) { Write-Say 'Dry run finished: nothing was downloaded or written.' 'Cyan'; exit 0 }
+Write-Say 'Everything checked out. Have fun with it.' 'Green'
+exit 0
