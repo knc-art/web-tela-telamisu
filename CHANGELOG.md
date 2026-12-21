@@ -18,89 +18,134 @@ point of the list is that every item is a bug somebody could actually hit on a s
   asks where the weights should live and what you want to make, then prints one plain-English plan —
   every file with its size, the free space afterwards, the exact commands — and waits for a single
   *Start*. `install.ps1 -DryRun` shows the plan and stops; `-Verify` re-checks an existing install;
-  `-Repair` asks the questions again; `-Uninstall` lists what the installer wrote and deletes only
-  that, only after a typed `y`.
+  `-Repair` asks the questions again; `-Uninstall` deletes the two small files the installer
+  writes, after a typed `y`, and lists
+  every folder it did not create without touching it.
 - Third-party installs are **run here, not pasted at you**: the engine's own installer and `winget`
-  are printed in full, with the URL they come from, and executed only after a `y`. Declining keeps the
+  are printed in full, with the URL they come from, and executed only after a `y`. Declining keeps
+  the
   line in `install-log.txt` and carries on with the rest.
 - `install/catalog.json` — the file list, sizes, which profile and which goal needs what — so the
-  installer works on a machine with no engine yet. When an engine *is* found, its own `pull --help` and
+  installer works on a machine with no engine yet. When an engine *is* found, its own `pull
+  --help` and
   `doctor --json` are read and win over the catalog.
 - Downloads resume (`curl.exe -C -`), skip files already present at the right size, keep a `.part` if a
-  transfer dies so the next run continues, and accept `HF_TOKEN` for gated repos without ever printing
+  transfer dies so the next run continues, and accept `HF_TOKEN` for gated repos without ever
+  printing
   it.
 - The installer writes the machine's profile to `hub/profile.txt`, so the launcher starts with budgets
   that fit this PC instead of the default.
 - **You pick the drive.** Every fixed drive is listed with its free space and what kind of disk it is,
-  the biggest fast one is pre-ticked, an SSD is recommended, and a drive with little room or one that
+  the biggest fast one is pre-ticked, an SSD is recommended, and a drive with little room or one
+  that
   spins gets a plain warning and then does what you chose anyway. The spill folder goes on the same
   drive as the weights, because splitting them across a slow link is slower, not safer.
 - **You pick the video model.** The 11 GB four-bit pair (`dit=w4a8`, ~34–43% less VRAM) is recommended
-  and pre-ticked on a card under 16 GB; the 19.5 GB int8 pair the engine's benchmarks were taken with is
-  offered on every machine. Taking the big pair on a small card prints that it spills hard and can fail
+  and pre-ticked on a card under 16 GB; the 19.5 GB int8 pair the engine's benchmarks were taken
+  with is
+  offered on every machine. Taking the big pair on a small card prints that it spills hard and can
+  fail
   with out of memory, and then fetches it — the outcome is the person's call, and re-running
-  `install.bat` and switching to the 11 GB pair only re-fetches two files. The launcher boots whichever
-  pair is installed: `--checkpoint`, `--quant dit=` and the LoRA (`:branch` for four-bit, `:fold` for
+  `install.bat` and switching to the 11 GB pair only re-fetches two files. The launcher boots
+  whichever
+  pair is installed: `--checkpoint`, `--quant dit=` and the LoRA (`:branch` for four-bit, `:fold`
+  for
   int8) move together, chosen from the second line of `hub/profile.txt`. This is the engine's own
   documented route, and it has **not** produced a finished video here on any card — see the honesty
   list in `docs/BOOTSTRAP.md`.
 
 - `install/selftest/run.ps1` — the checks that need no card, no engine and no download, now part of the
-  repo instead of one person's temp folder. Six scripts build a fake models folder, a fake
-  `profile.txt`, a person who types scripted answers, a downloader that writes a file of a chosen size
+  repo instead of one person's temp folder. Seven scripts build a fake models folder, a fake
+  `profile.txt`, a person who types scripted answers, a downloader that writes a file of a chosen
+  size
   and a stand-in program that warns on stderr while succeeding, all under `%TEMP%`, and cover which
   video model boots, what `-Verify` reports for each combination of files and profile lines, every
   question the installer asks, the download stage's decisions after a transfer ends — right size
-  renamed into place, short file refused, half file kept, token kept off the screen — and what every
-  screen says about a tool that talks on stderr. CI runs them on Windows PowerShell 5.1.
+  renamed into place, short file refused, half file kept, token kept off the screen — and what
+  every screen says about a tool that talks on stderr, and which files `-Uninstall` may
+  delete on a fake drive that also holds a folder the installer never made. CI runs them on Windows
+  PowerShell 5.1.
   `install/selftest/README.md` says what each covers and what it structurally cannot prove.
 
 Tested by a dry run on one Windows 11 box, and by fetching one 0.56 GB file for real and deleting it
-again — and re-runnable in ten seconds with `install\selftest\run.ps1` (six scripts, 109 checks: 31 of them on
-the download stage alone, 11 on what the screens say when a tool that works perfectly warns on
-stderr). No install has
+again — and re-runnable in under half a minute with `install\selftest\run.ps1` (seven scripts, 128 checks:
+31 of them on the download stage alone, 19 on what `-Uninstall` is allowed to delete, 11 on what
+the screens say when a tool that works perfectly warns on stderr). No install has
 been completed by it yet and it has not seen a card under 24 GB. The limits are listed in
 [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
 
 ### Fixed
 
+- **`-Uninstall` offered to delete a folder this installer never made.** The spill folder is
+  made by the engine, not by us — nothing in this installer creates it — yet `-Uninstall`
+  listed it as "spill files this folder was created for" and, on a typed `y`, ran `Remove-Item
+  -Recurse -Force` over it. That is how somebody loses finished renders out of a folder they
+  never agreed to delete. It now deletes the two small files this installer writes, keeps its
+  own log as the record, and prints every folder with how many files and gigabytes it holds
+  and leaves it standing.
+
+- **A delete that failed was logged as a delete that worked.** `Remove-Item` was called with
+  `SilentlyContinue` and `deleted <path>` written straight after it, whatever happened. A file
+  another program still had open disappeared from the screen, stayed on the disk, and was
+  recorded in the log as gone. The uninstall path now looks at the path afterwards, writes
+  `could not delete`, and says out loud which files are still there.
+
+- **The log never said which folders were made.** Creating the models folder, or a folder for
+  a weight partway through a download, now leaves a line saying so — which is also the only
+  honest evidence this installer can offer later about what it did on a machine.
+
 - **A healthy engine could be reported as broken.** `install/verify.ps1` runs `tela doctor` with its
   stderr folded into the output, because that output is the detail the report shows — and Windows
-  PowerShell reads one line on stderr as a fatal error while a script runs under `'Stop'`, which this
-  installer does from its first line. The call therefore landed in its own `catch`, kept the exit code
+  PowerShell reads one line on stderr as a fatal error while a script runs under `'Stop'`, which
+  this
+  installer does from its first line. The call therefore landed in its own `catch`, kept the exit
+  code
   of 1 that was sitting in the variable, and put `tela doctor — no — exit 1` on the `-Verify` screen
-  beside the engine's own reassurance quoted as the reason. Measured both ways against a program that
+  beside the engine's own reassurance quoted as the reason. Measured both ways against a program
+  that
   warns on stderr and exits 0: the old shape says `no (exit 1)`, the fixed one says `ok / exit 0`.
 
 - **The same mistake threw away what the engine had actually said.** `install/plan.ps1` asks a found
-  engine `pull --help` so the tier list comes from the engine rather than from `catalog.json`; an engine
-  printing that help on stderr was instead recorded as "did not run", the catalog used, and the engine
+  engine `pull --help` so the tier list comes from the engine rather than from `catalog.json`; an
+  engine
+  printing that help on stderr was instead recorded as "did not run", the catalog used, and the
+  engine
   blamed for talking. Both places now judge an outside program by its exit code, the way every other
-  command in the installer already does, and a program that genuinely fails is still reported as failing
+  command in the installer already does, and a program that genuinely fails is still reported as
+  failing
   with its real code.
 
 - **The engine's own download could never run.** The `tela pull` lines were executed with
-  `Invoke-Expression`, which reads a line as an *expression* — and `"C:\some path\tela.exe" pull video
-  --yes` is not an expression: it stops, complaining about the word `pull`. Every file would have been
-  skipped and the screen would have said the engine failed to run. Pulls are now run the way every other
-  command here is run: printed in full, then handed to a child PowerShell, so the line you read is the
+  `Invoke-Expression`, which reads a line as an *expression* — and `"C:\some path\tela.exe" pull
+  video
+  --yes` is not an expression: it stops, complaining about the word `pull`. Every file would have
+  been
+  skipped and the screen would have said the engine failed to run. Pulls are now run the way every
+  other
+  command here is run: printed in full, then handed to a child PowerShell, so the line you read is
+  the
   line that ran, and it pastes into a terminal unchanged.
 
 - **A progress bar could end the install.** The installer runs under `$ErrorActionPreference = 'Stop'`,
-  and on Windows PowerShell one line written to stderr by an external program becomes a fatal error under
+  and on Windows PowerShell one line written to stderr by an external program becomes a fatal
+  error under
   that setting. `curl --progress-bar`, `winget`'s notices and the engine's own logging all write to
   stderr in the normal course of events, inside the `try` blocks around them. Those three places now
-  loosen the preference for the duration of the child program and judge it by its exit code, which is the
+  loosen the preference for the duration of the child program and judge it by its exit code, which
+  is the
   only honest signal a native tool gives.
 
 - **The record of what was attempted was itself broken.** `Write-InstallLog 'RUN: ' + $l` handed the
-  function three arguments and threw, so the line noting an attempted engine pull never appeared — and
+  function three arguments and threw, so the line noting an attempted engine pull never appeared —
+  and
   under `Stop` it would have ended the run immediately after *Start*. Separately, a locked log file
-  switched logging off in silence while the screen went on promising the line was in `install-log.txt` to
+  switched logging off in silence while the screen went on promising the line was in
+  `install-log.txt` to
   paste. There is now one retry a moment later, and if it still fails, one sentence saying so.
 
 - The exact command for the direct-download routes was assembled and then never printed, so only the URL
-  was visible. All three routes — `curl.exe`, BITS, and the last-resort `Invoke-WebRequest` — now show
+  was visible. All three routes — `curl.exe`, BITS, and the last-resort `Invoke-WebRequest` — now
+  show
   the line they are about to run, with `<HF_TOKEN>` still the only form of a token anyone ever sees.
 
 - The installer's file list was checked against Hugging Face rather than trusted from the docs: the
@@ -119,36 +164,50 @@ been completed by it yet and it has not seen a card under 24 GB. The limits are 
   now match `$Profiles` in `hub/telamisu-server.ps1`, so the preflight can no longer advertise a
   budget the engine was never given.
 - `tela pull` wrote to its own default folder (`$TELA_MODELS`, else `~\.tela\models`) while the
-  installer could be pointed at any drive, so an install on a second drive would have pulled ~40 GB of
-  weights into a folder the launcher never looks in. The pull lines now carry `--models "<the folder you
+  installer could be pointed at any drive, so an install on a second drive would have pulled ~40
+  GB of
+  weights into a folder the launcher never looks in. The pull lines now carry `--models "<the
+  folder you
   chose>"`, plus the explicit `--quant dit=… --quant text=…` pair — an explicit `--quant` beats the
-  `--gpu auto` pack, which on the newest cards would otherwise fetch a format this launcher cannot boot.
+  `--gpu auto` pack, which on the newest cards would otherwise fetch a format this launcher cannot
+  boot.
 - The page's quantisation dropdowns offered `fp8` / `fp16` / `fp32` for the DiT and VAE decoder, values
-  the engine does not accept; they now list what `render --quant` really takes, so a command copied from
+  the engine does not accept; they now list what `render --quant` really takes, so a command
+  copied from
   the builder is a command the engine will run.
 - New `hub/profile.txt`: two lines — the memory profile and which video model to boot — read by both the
   launcher and the sidecar, so the right settings for the machine are chosen once and nobody has to
-  remember an environment variable. A file with only the profile line still works. `hub/telamisu.bat`
+  remember an environment variable. A file with only the profile line still works.
+  `hub/telamisu.bat`
   no longer forces `dedicated` over it. The file is ignored by git — it describes the machine.
 - `hub\telamisu.bat` read *every* line of `profile.txt` into `HUB_PROFILE`, so the day that file carried
-  a second line the launcher would have started with the profile set to `w4a8`. It now stops at line one.
+  a second line the launcher would have started with the profile set to `w4a8`. It now stops at
+  line one.
 - `-Verify` checked that a profile was saved but never that the video model it names is on disk. Moving a
   `models` folder to a second PC — which `docs/INSTALL.md` tells people to do — left it reporting
-  everything fine while the launcher reached for a file that was not there. It now cross-checks line 2
-  against the files and says, in one sentence, which model you actually have and to run `install.bat` again.
+  everything fine while the launcher reached for a file that was not there. It now cross-checks
+  line 2
+  against the files and says, in one sentence, which model you actually have and to run
+  `install.bat` again.
 - A card under 12 GB that ends up running the 19.5 GB model now hears it at the moment it happens, on
-  every start — whether the 11 GB file was never installed or was declined on purpose. Said once in the
-  installer and forgotten at boot was the gap; the log line is the only place people look when a render
+  every start — whether the 11 GB file was never installed or was declined on purpose. Said once
+  in the
+  installer and forgotten at boot was the gap; the log line is the only place people look when a
+  render
   fails. Still a warning, never a refusal.
 - Declining a command told you the line was "also in install-log.txt to paste later", and then did not
   write it there. Decisions that were declined are logged now, like the ones that were run.
 - The single *Start* approval asked through a raw `Read-Host`, outside the helpers every other question
-  uses, so it was the one question that did not say what it assumed or answer the same way twice. It goes
-  through `Read-Choice` now, deliberately uncached: pressing `e`, changing the goals and being asked again
+  uses, so it was the one question that did not say what it assumed or answer the same way twice.
+  It goes
+  through `Read-Choice` now, deliberately uncached: pressing `e`, changing the goals and being
+  asked again
   must not replay the old answer.
 - The still-image and upscale paths passed `--ram-budget 64gb` no matter what machine this was, while the
-  engine itself was given the profile's figure. On `small` — 12 GB of RAM asked for, on purpose — a photo
-  render was claiming five times the memory the box has, which is how a render that should spill to the
+  engine itself was given the profile's figure. On `small` — 12 GB of RAM asked for, on purpose —
+  a photo
+  render was claiming five times the memory the box has, which is how a render that should spill
+  to the
   NVMe and be slow gets killed instead. Both now take the RAM figure from the profile being used
   (`Get-EngineRamBudget`).
 - The still-image render hard-coded `--quant dit=int8`. Correct for the file this installer fetches, wrong
@@ -160,9 +219,12 @@ been completed by it yet and it has not seen a card under 24 GB. The limits are 
 
 - `docs/BOOTSTRAP.md` keeps the two halves of the four-bit route apart, because they are two different
   commands. What `tela pull` is asked to fetch follows the engine's published recipe
-  (`--quant dit=w4a8 --quant text=w4a8`, from `pull_quant` in `catalog.json`); what the launcher boots
-  with is `--quant dit=` plus its own `--quant vae-video-dec=int8`, and never `--quant text=` — the text
-  encoder it loads is the file the profile names. Saying the two were one thing made the four-bit path
+  (`--quant dit=w4a8 --quant text=w4a8`, from `pull_quant` in `catalog.json`); what the launcher
+  boots
+  with is `--quant dit=` plus its own `--quant vae-video-dec=int8`, and never `--quant text=` —
+  the text
+  encoder it loads is the file the profile names. Saying the two were one thing made the four-bit
+  path
   look more settled than it is.
 
 - `docs/INSTALL.md`: the FL2VA checkpoint and LoRA are labelled as boot-required rather than an
@@ -171,7 +233,8 @@ been completed by it yet and it has not seen a card under 24 GB. The limits are 
   disk` is a normal start, and a section on copying an existing `models` folder to a second PC
   instead of downloading ~48 GB again. The 8–12 GB entry now quotes the four-bit pair's real cost
   (~41 GB for video, ~61 GB with stills) instead of telling a small card to take the 19.5 GB model,
-  the hand-written `tela pull` line carries `--models` and the `--quant` pair, and the stale sentence
+  the hand-written `tela pull` line carries `--models` and the `--quant` pair, and the stale
+  sentence
   claiming the launcher always passes `--quant dit=int8` is gone.
 - `docs/ENGINE.md`: the `small` profile, the order the default profile is resolved in, and why the
   checkpoint, its LoRA suffix and `--quant dit=` have to move together.

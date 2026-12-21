@@ -2,7 +2,7 @@
 
     powershell -NoProfile -ExecutionPolicy Bypass -File install\selftest\run.ps1
 
-Ten seconds, no questions asked. Exit code 0 means everything passed; anything else prints the failing
+Under half a minute, no questions asked. Exit code 0 means everything passed; anything else prints the failing
 script and the line that failed.
 
 These exist so the sentence **"this was tested"** in `docs/BOOTSTRAP.md` can be checked rather than
@@ -21,8 +21,8 @@ real install — each builds a fake machine in a throwaway folder, and deletes i
 | `verify-report-test.ps1` | the eight cases `-Verify` can meet — both formats installed, only one installed, what line 2 of `profile.txt` says about it, and nothing installed at all — so a pair mismatch produces a real sentence rather than a silent pass |
 | `prompts-test.ps1` | the questions themselves, with the keyboard replaced: Enter takes the default everywhere, `y`/`no`/`YES`/gibberish land where they should, a list accepts `2`, `1,3`, `all`, `none`; the single *Start* gate; and consented commands — a dry run never runs one, declining is allowed, yes runs exactly the printed line and reports its exit code |
 | `fetch-test.ps1` | the download stage with the downloader replaced by a function that writes a file of a chosen size, so no address is contacted: a file of the expected size is renamed into place and the `.part` disappears, a file far short of what was promised is refused and kept as `.part` for the next run, the tolerance in `catalog.json` is the one used, a downloader that claims success and writes nothing is not believed, an `HF_TOKEN` never reaches the screen, and the engine's `pull` line is built with the right format and folder, shown before it runs, and never logged as run when it was only shown |
-
 | `stderr-test.ps1` | what the screens say when a program that works perfectly has something to say on stderr, which is what command-line tools do. A stand-in `.cmd`, written into a throwaway folder, warns on stderr and exits 0: `tela doctor` must then report *ok / exit 0* instead of quoting the warning as the failure, the engine's tier list must still be read off its help text, and a program that genuinely fails on stderr must still be reported as failing, with its real exit code |
+| `uninstall-test.ps1` | the one path that can destroy something a person made. A fake repo and a fake drive: a profile, an engine home, a log, and a spill folder holding a file that stands in for finished work. Answering no deletes nothing; a typed y removes the two files this installer wrote and keeps its own log as the record; every folder is printed with how many files and gigabytes it holds and then survives, because this installer did not make it; and a file another program is holding is reported as still there rather than logged as deleted |
 
 Two things these checks deliberately cannot do:
 

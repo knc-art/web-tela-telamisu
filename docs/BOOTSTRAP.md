@@ -40,8 +40,11 @@ spirit of that rule, so the rule can be reworded instead of broken:
 - **No telemetry.** It phones no home of ours; the whole product is loopback-only.
 - **No secrets on disk.** If a Hugging Face repo is licence-gated it reads `HF_TOKEN` from the
   environment or asks once for the current session; it never writes a token into a file.
-- **Uninstall is honest, not magic.** It prints the folders it created with their sizes and
-  deletes only the ones you confirm. The engine and the weights are third-party installs.
+- **Uninstall is honest, not magic.** It deletes the two small files this installer writes, and
+  only after a typed `y`, keeping its own log as the record. Every folder — the engine, the model
+  files, the engine's spill folder — is printed with how many files and how many gigabytes it
+  holds, and then left alone. This installer did not make those folders, and a recursive delete in
+  one of them would take finished work that was never ours to take.
 
 ## 3. Flow: detect, say it out loud, ask, act, verify
 
@@ -71,7 +74,7 @@ Modes worth having from day one, because they are what makes this testable:
 .\install.ps1 -Verify         re-check an existing install, change nothing
 .\install.ps1 -Repair         fetch only the files that are missing or the wrong size
 .\install.ps1 -Yes -Goal video,upscale -ModelsDir E:\tela\models -Profile auto
-.\install.ps1 -Uninstall      list what it made, confirm, remove
+.\install.ps1 -Uninstall      list what it made, confirm, remove its own files
 ```
 
 ## 4. The part that matters: machine + goal → exact files
@@ -229,11 +232,11 @@ settled and the design has no open questions left in it.
 
 Written down so nobody mistakes a plan screen for a working install.
 
-Most of what follows is re-runnable in ten seconds, by anybody, on a machine with none of this on it:
+Most of what follows is re-runnable in under half a minute, by anybody, on a machine with none of this on it:
 
     powershell -NoProfile -ExecutionPolicy Bypass -File install\selftest\run.ps1
 
-Six scripts, 109 checks, that build a fake models folder, a fake `profile.txt`, a person who types
+Seven scripts, 128 checks, that build a fake models folder, a fake `profile.txt`, a person who types
 scripted answers, a downloader that writes a file of a chosen size and a stand-in program that warns on
 stderr while doing its job perfectly, all under `%TEMP%`: no engine, no card, no download, nothing of
 yours touched. See `install/selftest/README.md` for what each covers and what it structurally cannot
@@ -300,8 +303,12 @@ present through winget), with `-Yes -DryRun`:
   reported as failing, with its real exit code. The same stand-in against the previous shape of that call
   printed `no (exit 1)` for a healthy engine: a false alarm on the one screen people trust to be true, now
   fixed and tested both ways;
-- `-Verify` reports each check and exits 2 with the manual guide named; `-Uninstall` lists only what
-  this installer wrote and deletes nothing without a typed `y`;
+- `-Verify` reports each check and exits 2 with the manual guide named; `-Uninstall` deletes the two
+  files this installer wrote, removes no folder at all, and deletes nothing without a typed `y`;
+- `-Uninstall` was run against a fake drive whose spill folder holds a file that is not ours. 19
+  checks, and a typed `y` removes the two files this installer wrote, keeps its own log as the
+  record, and leaves every folder standing — including one that could not be deleted, which is
+  reported as still there rather than written in the log as gone;
 - a `-DryRun` run leaves no folder behind — the models folder it offered to create was not created —
   and writes one file, its own `install-log.txt`, which git ignores;
 - one real file has been fetched by the installer's own fetch code: the 0.56 GB audio VAE,
@@ -309,7 +316,7 @@ present through winget), with `-Yes -DryRun`:
   cleanly, nothing was left behind, the size landed 0.66 % off the catalog figure (inside the 3 %
   tolerance), and the inventory scan then looked at that folder and reported the file as present with
   no size complaint. That is the only weight byte this installer has ever moved;
-- all six scripts parse under PowerShell 5.1, `catalog.json` parses as JSON, and the CI path and
+- all seven scripts parse under PowerShell 5.1, `catalog.json` parses as JSON, and the CI path and
   credential patterns find nothing in any of them;
 - the sizes and addresses in `catalog.json` were read from Hugging Face on 2026-12-20 by asking each
   URL for one byte and reading the length back: all ten addresses answer, and the real lengths match
