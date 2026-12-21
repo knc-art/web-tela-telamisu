@@ -211,7 +211,7 @@ Two files into `%LOCALAPPDATA%\tela\models`:
 The upscale pass from History needs its own RelayVSR checkpoint. If it is not present the button is
 greyed out and the page says so, in words, with the filename it wanted. The download line is in the
 engine's README under
-[Native 2D/3D Upscaling](https://github.com/sfumato-ai/tela#native-2d3d-upscaling--upscaler--relayvsr--seedvr2).
+[Native 2D/3D Upscaling](https://github.com/sfumato-ai/tela#native-2d3d-upscaling---upscaler--relayvsr--seedvr2).
 
 **Downloading by hand instead of with `tela pull`.** Every file above is a plain link on Hugging
 Face — click it, press the *Download* button, and drop it in the subfolder named next to it. The
