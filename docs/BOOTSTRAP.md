@@ -1,0 +1,211 @@
+# Bootstrap installer — design (draft, not built yet)
+
+Status: **proposal**. Nothing here is implemented. Written while the repo is private so we can
+build and test the installer against a real 8 GB box before the public sees it.
+
+Read this as the plan; `docs/INSTALL.md` stays the manual path and stays correct either way.
+
+---
+
+## 1. What it is
+
+One command, run once on a fresh Windows PC:
+
+```
+install.bat            <- double-click, or run .\install.ps1 in a terminal
+```
+
+It asks about the machine and what you want to make, tells you in plain English what it
+found and what it will do, downloads exactly the files that combination needs, wires the
+launcher to the right memory profile, and finishes by starting everything and opening
+`http://127.0.0.1:8796/`.
+
+The manual guide is the fallback, not the failure path. If the installer cannot finish, it
+names the step it stopped on and points at the matching section of `docs/INSTALL.md`.
+
+## 2. Lines it will not cross
+
+These are the reasons `CONTRIBUTING.md` currently says no installer. The design keeps the
+spirit of that rule, so the rule can be reworded instead of broken:
+
+- **Never hosts, mirrors, bundles or re-serves an engine binary or a model file.** Every byte
+  comes from the engine's own official installer or from Hugging Face, fetched by the user's
+  own machine, from the vendor's URL, at the user's request.
+- **Never pipe-to-shell without showing the URL and asking.** The engine one-liner is printed
+  in full, verbatim, and only runs after a `y`.
+- **No admin rights, no service, no scheduled task, no firewall rule, no machine-wide
+  ExecutionPolicy change.** The wrapper uses `-ExecutionPolicy Bypass` for its own process
+  only; the daily path in the guide stays `CurrentUser RemoteSigned`.
+- **No telemetry.** It phones no home of ours; the whole product is loopback-only.
+- **No secrets on disk.** If a Hugging Face repo is licence-gated it reads `HF_TOKEN` from the
+  environment or asks once for the current session; it never writes a token into a file.
+- **Uninstall is honest, not magic.** It prints the folders it created with their sizes and
+  deletes only the ones you confirm. The engine and the weights are third-party installs.
+
+## 3. Flow: detect, say it out loud, ask, act, verify
+
+Each step follows the same shape, so nobody is ever guessing what is happening.
+
+| # | Step | What it says | What it asks |
+|---|---|---|---|
+| 0 | Hello | the 5 things this will change on the machine, and the 3 it will not | `Continue? [y/N]` |
+| 1 | GPU | card name, VRAM, driver version, and the compute class it maps to | only if the card is unsupported: explain and stop |
+| 2 | RAM / CPU | total and free RAM, cores, page file | "will anything else heavy run while it renders?" |
+| 3 | Disk | every drive, free space, NVMe or not | where the models live (default = biggest fast disk with room) |
+| 4 | Goal | what you actually want to make | multi-select, each with its GB cost (see §4) |
+| 5 | Reuse | whether another PC already has these weights | "copy from a folder or network share instead of downloading?" |
+| 6 | Engine | installed or not, and where | if missing: consent, then run the upstream installer |
+| 7 | ffmpeg | found or not | if missing: consent, then `winget install -e --id Gyan.FFmpeg` |
+| 8 | Plan | the file list, total bytes, expected time, chosen profile, and the budgets it will pass to the engine | `Start downloading? [y/N/e(dit)]` |
+| 9 | Fetch | per-file: skipped / resumed / done, with speed and ETA | nothing (Ctrl-C is safe, next run resumes) |
+| 10 | Wire | writes the launcher's saved profile and the engine home | only on a conflict |
+| 11 | Verify | `tela doctor`, sidecar `/healthz`, engine port answering, disk report | on failure: offer to show the log tail |
+| 12 | Done | what to click first, where output lands, how to re-check later | — |
+
+Modes worth having from day one, because they are what makes this testable:
+
+```
+.\install.ps1                 interactive
+.\install.ps1 -DryRun         probe, print the plan and the byte totals, download nothing
+.\install.ps1 -Verify         re-check an existing install, change nothing
+.\install.ps1 -Repair         fetch only the files that are missing or the wrong size
+.\install.ps1 -Yes -Goal video,upscale -ModelsDir E:\tela\models -Profile auto
+.\install.ps1 -Uninstall      list what it made, confirm, remove
+```
+
+## 4. The part that matters: machine + goal → exact files
+
+Today the launcher hardcodes one checkpoint, one quantisation and one text encoder per
+profile, so a small card silently asks for files a beginner was never told to fetch. The
+installer's job is to close that loop. Two tables drive it: **what must exist to boot**, and
+**which budget and quantisation your card gets**.
+
+**Required to boot the engine at all** (`hub/telamisu-server.ps1` passes these every start):
+
+| File | Where | Note |
+|---|---|---|
+| `minimax_h3_fl2va_pruned_int8_convrot.safetensors` | `models\diffusion_models` | **not optional today** — it is the boot checkpoint. `docs/INSTALL.md` calls it optional; that is one of the bugs. |
+| `minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors` | `models\loras` | folded into the boot checkpoint |
+| video VAE + audio VAE | `models\vae` | no video without them |
+| text encoder for the chosen profile (int8 or int4) | `models\text_encoders` | the profile names the file, so the wrong profile = "file not found" |
+
+**Goal adds:**
+
+| Goal | Adds | Rough bytes |
+|---|---|---|
+| Video from a photo / from text (Ref2VA, T2VA) | Ref2VA DiT | 21.0 GB int8 · 11.8 GB int4 |
+| First-frame → last-frame video (FL2VA) | nothing, already required | — |
+| Stills (H3-Image) | H3-Image DiT + VAE | ~20.6 GB |
+| Upscale ×2 / ×4 (RelayVSR) | RelayVSR checkpoints + flash VAE | small |
+| ComfyUI still buttons | ComfyUI portable | separate decision, see §7 |
+
+**Machine picks the budget and the quantisation** (the third row is new; it is the reason
+this round of work started):
+
+| Detected | Profile | VRAM budget | pinned RAM | GPU limit | text encoder |
+|---|---|---|---|---|---|
+| ≥ 24 GB VRAM and ≥ 55 GB free RAM | `dedicated` | 28 GB | 64 GB | 85% | int8 (25.3 GB) |
+| 12–24 GB VRAM, or a shared box | `lite` | 10 GB | 14 GB | 40% | int4 (14.7 GB) |
+| **≤ 10 GB VRAM** | **`small` (new)** | **7 GB** | 12 GB | 40% | **int4 (14.7 GB)** |
+| < 6 GB VRAM | refuse, explain, offer `-AllowSlow` | — | — | — | — |
+
+Confirmed by the engine's own numbers, so this is a promise we can keep: at a VRAM cap of
+8 GB it peaks at 7.43 GiB (RTX 4090, +1.9% time) and 7.30 GiB (RTX 3090, +2.6%), and it
+runs down to 3 GB by streaming weights from NVMe at identical output. `preload_codecs
+degraded to disk` is normal on these cards, not an error.
+
+The int4 DiT (11.8 GB against 21.0 GB, 34–43% lower VRAM) is the real lever for an 8 GB
+card, but the launcher hardcodes `--quant dit=int8`. So the int4 DiT ships **disabled** until
+it has rendered on that machine. `install.ps1 -DryRun` will still show it as the option it
+would take.
+
+## 5. Files it would add
+
+```
+install.bat            double-click wrapper: powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1
+install.ps1            the flow above; thin, it only sequences the modules
+install/probe.ps1      GPU, driver + compute class, RAM, disks and speed, existing engine, existing weights
+install/prompts.ps1    yes/no, pick-one, pick-many helpers with byte costs and plain-English blurbs
+install/plan.ps1       machine + goal -> file set + profile + budgets (the two tables in §4)
+install/fetch.ps1      curl.exe -C - resume, size/sha256 match, skip-if-present, retry with backoff
+install/verify.ps1     tela doctor, /healthz, engine port probe, /disk report, final plain-English summary
+install/catalog.json   pinned fallback manifest: filenames, sizes, tiers, which profile needs what
+docs/BOOTSTRAP.md      this file
+```
+
+Rule it lives by: **when the engine is already installed, ask the engine instead of trusting
+the copy.** `tela pull --help`, `tela doctor --json` and a scan of `models\` are the truth
+about which tiers and quant packs exist; `catalog.json` is only the fallback for a machine
+with no engine yet. That is what keeps the installer from rotting the next time the engine
+renames a file.
+
+## 6. Bugs this exists to fix (small, separate commits, reviewable alone)
+
+> **Status:** all seven are fixed in the working tree — see the `Unreleased` section of
+> [`CHANGELOG.md`](../CHANGELOG.md). They landed apart from the installer on purpose: each one is
+> a real bug somebody hits on a smaller machine, and each is readable on its own.
+
+1. `docs/INSTALL.md` calls FL2VA **optional**; the launcher boots from it. Wrong today, and it
+   is exactly the wall a fresh install hits first.
+2. `lite` names the **int4 text encoder**, which `docs/INSTALL.md` never mentions. A beginner
+   who follows the guide gets a profile pointing at a file that is not there.
+3. No profile fits an 8 GB card: `lite`'s 10 GB VRAM budget is bigger than the card. Add
+   `small` (7 GB / 12 GB / int4) to `$Profiles` and the page's `PROFILES` object.
+4. The page's `PROFILES` numbers have drifted from the sidecar's (`lite` 18/16/80 on the page
+   vs 14 GB / 10 GB / 40 in the launcher), so the preflight audit shows figures nobody uses.
+5. Starting the engine with missing weights dies without naming the file. Check before spawn
+   and return the name and the folder in the error.
+6. `CONTRIBUTING.md` says no installer may download the engine — reword to "may call the
+   engine's official installer with consent; must never host or mirror engine or weight
+   files" before the repo goes public again.
+7. Docs missing what this whole thread proved people need: an 8 GB section with the measured
+   numbers, and a "second machine: copy the `models` folder instead of re-downloading 48 GB"
+   section.
+
+## 7. Out of scope for v1
+
+Installing ComfyUI portable (only two still-image buttons need it, and it wants to own its own
+directory — detect it, use it, never install it). AMD GPUs, CUDA path, WSL, Linux, macOS.
+Multi-GPU. Any change to `tela.exe`, which is third-party under BUSL-1.1 and stays out of git.
+
+## 8. Checks before this is mergeable
+
+- Runs on a bare PC with nothing installed and finishes with the page open and one video made.
+- Runs twice: second run downloads nothing and changes nothing.
+- `-DryRun` on the 8 GB box predicts the same file list that `-Verify` then reports.
+- Every prompt is readable by someone who has never opened a terminal.
+- `install.ps1` and everything under `install/` parses under **Windows PowerShell 5.1** — no
+  `??`, no ternary, no PS7-only cmdlets; `curl.exe` ships with Windows 10+ so resume works there.
+- CI rules by hand: no drive-letter home paths (`$env:LOCALAPPDATA`, never a literal one), no user
+  profile spelled out in full, no tracked folder named `bin models output spill uploads downloads logs`,
+  no binaries, nothing over 5 MB, no credential-shaped strings (a sample token stays short).
+- Nothing in the repo, the log or the docs ever contains this machine's paths.
+
+## 9. Decisions taken
+
+Asked in chat, one at a time, on 2026-12-20. Every answer was the recommended option, so these are
+settled and the design has no open questions left in it.
+
+- **Chatty, with one approval gate.** Each step asks — what this machine has, where the files go,
+  which modes you want — and then the installer shows a single plan in plain English (files, sizes,
+  free disk afterwards, roughly how long, and the exact commands it means to run) and waits for one
+  *Start*. `-Yes` supplies answers from flags for scripted runs; `-DryRun` prints the plan and stops
+  there. Asking twice for the same thing is a bug.
+- **Third-party installers get run here — after being shown.** Tela's own installer and anything
+  `winget` has are commands we execute, not commands we paste at you and hope. The full command line
+  is printed first and waits for `y`, the same line goes to the log, and nothing is piped into a
+  shell without saying which URL it came from. Declining prints the line and continues the rest.
+- **The models folder is always a question.** The default is the biggest *fast* disk with 120 GB or
+  more free, which is often not `C:`. A spinning disk gets an explicit warning because the spill
+  files make it the bottleneck. Spill goes on the same drive as the models, so a slow choice is at
+  least consistent, and the choice is written down once instead of being re-derived every run.
+- **Fixes first, installer second,** in this repository, as separate commits (§6). The installer sits
+  on top of code that already tells the truth about missing files.
+- **ComfyUI is detect-only.** Two still-image buttons want it. The installer finds it if it is there,
+  records the path, and if it is not, says which two buttons will be grey and moves on. It never
+  installs ComfyUI and never rearranges its directory.
+- **The saved profile is a new one-word file: `hub/profile.txt`.** It follows the `tela-home.txt`
+  habit — one line, git-ignored, machine-local — rather than overloading that file, because the two
+  answers change on different clocks: the engine folder moves when you reinstall, the profile changes
+  when you move to another PC. `-DefaultProfile` and `HUB_PROFILE` still win over it, and the
+  launcher reads the same file the sidecar does.

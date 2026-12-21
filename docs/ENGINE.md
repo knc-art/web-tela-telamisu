@@ -53,7 +53,7 @@ host both.
 
 ## Memory profiles
 
-Two profiles, passed as engine flags at start-up. **The numbers below are what this project's own
+Three profiles, passed as engine flags at start-up. **The numbers below are what this project's own
 box was tuned for (32 GB VRAM, 128 GB host RAM) — treat them as an example, not a recommendation.**
 Scale them to your hardware; the engine will happily spill to disk on a smaller budget and be slow.
 
@@ -61,6 +61,18 @@ Scale them to your hardware; the engine will happily spill to disk on a smaller 
 |---|---|---|---|---|
 | `dedicated` | `28gb` | `64gb` | 85 % | `qwen3vl_32b_minimax_h3_int8_convrot.safetensors` |
 | `lite` | `10gb` | `14gb` | 40 % | `qwen3vl_32b_minimax_h3_int4.safetensors` |
+| `small` | `7gb` | `12gb` | 40 % | `qwen3vl_32b_minimax_h3_int4.safetensors` |
+
+`small` is for a card with 10 GB of VRAM or less. Both of its budgets sit *under* what the card
+actually has, because a budget bigger than the GPU is how an out-of-memory death starts. It needs
+the 4-bit text encoder on disk: the sidecar checks the boot files before it launches and names the
+one that is missing instead of letting the engine die part-way through.
+
+The profile the page opens with is resolved in this order — `-DefaultProfile`, then `HUB_PROFILE`,
+then the single word in `hub\profile.txt`, then `dedicated`. `/healthz` reports the result as
+`default_profile` and the page adopts it, so a small box needs nothing typed at all. The three
+numbers live once in the sidecar (`$Profiles`) and are copied into the page's `PROFILES` map; if
+they ever disagree, the preflight advertises a budget the engine never got.
 
 Why they are this high: the H3 stack is roughly 46 GB of weights (DiT ≈19.5 + text encoder ≈25.3 +
 image VAE ≈1.1) and the engine preloads ≈25.3 GB of codecs. A host budget with too little headroom

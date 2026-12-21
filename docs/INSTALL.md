@@ -26,6 +26,7 @@ irm https://raw.githubusercontent.com/sfumato-ai/tela/main/install.ps1 | iex   #
 winget install -e --id Gyan.FFmpeg                                             # 2. ffmpeg (new window)
 New-Item -ItemType Directory -Force -Path "$env:LOCALAPPDATA\tela\models"      # 3. models folder
 $env:TELA_MODELS = "$env:LOCALAPPDATA\tela\models"; tela pull ref2va --yes     #    48 GB of weights
+#    plus the two boot files under FL2VA in section 3 - the engine starts from those
 git clone https://github.com/knc-art/web-tela-telamisu.git                     # 4. this app
 & "$PWD\web-tela-telamisu\hub\telamisu.bat"                                    # 5. start
 ```
@@ -183,16 +184,26 @@ work:
 | `vae\minimax_h3_video_vae_int8_convrot.safetensors` | 2.6 GB | turns the maths into actual pixels |
 | `vae\minimax_h3_audio_vae_fp32.safetensors` | 0.6 GB | the sound in your video |
 
+> **Two more files are needed before the engine will start at all.** However you make videos, the
+> launcher boots the engine from the *first-frame* checkpoint and folds that checkpoint's 8-step LoRA
+> into it. So `minimax_h3_fl2va_pruned_int8_convrot.safetensors` (19.5 GB) and
+> `minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors` (1.8 GB) are part of a working install,
+> not extras for a mode you may never press. The two download links are under
+> **First-frame / last-frame video (`FL2VA`)** below. Without them the
+> engine cannot boot — the page now names the file it wanted instead of dying quietly, but it still
+> cannot make a video from nothing.
+
 > **One gotcha worth knowing about.** Tela's own documentation downloads weights to
 > `%USERPROFILE%\.tela\models` (a folder starting with a dot). Telamisu tells the engine to look in
 > `%LOCALAPPDATA%\tela\models` instead, so weights sitting in the dot folder will show up as
 > *missing* on the page. Either download them the way this page says, or move the files across.
 
-That is enough to make videos. The rest is optional — add whatever you want a button for:
+That is the video stack. Add the two boot files noted above, and everything after them is
+genuinely optional — add whatever you want a button for, and the page greys out what is not there:
 
 ### First-frame / last-frame video (`FL2VA`) — +21.4 GB
 
-Two files into `%LOCALAPPDATA%\tela\models`:
+**These two are the boot files** from the note above, whatever mode you plan to press. Two files into `%LOCALAPPDATA%\tela\models`:
 
 * [`diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors`](https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/diffusion_models)
   (19.5 GB) → `models\diffusion_models\`
@@ -224,6 +235,58 @@ Some of these repositories ask you to accept a licence and sign in with a free H
 before they let a file through. If a download is refused, make an account, hit *Agree and access
 repository* on the model page, then `huggingface-cli login` with a token from
 [Settings → Access Tokens](https://huggingface.co/settings/tokens).
+
+### 8 GB of VRAM or less: the small files
+
+A small card is supported. The engine caps itself at whatever you budget and streams the rest from
+the NVMe drive, at identical output — its own measurements at an 8 GB budget peak at **7.43 GiB** on
+an RTX 4090 (+1.9% time) and **7.30 GiB** on an RTX 3090 (+2.6%), and it runs down to 3 GB. What you
+trade is minutes, not quality. Two things follow from that.
+
+**The `small` and `lite` profiles need the 4-bit text encoder.** Both name
+`text_encoders\qwen3vl_32b_minimax_h3_int4.safetensors` (14.7 GB) on the engine's command line. If
+you only installed the 25.3 GB int8 encoder, those profiles point at a file that is not there.
+Fetching it is one line — `tela pull` picks the pack built for your card's architecture:
+
+```powershell
+$env:TELA_MODELS = "$env:LOCALAPPDATA\tela\models"
+tela pull ref2va --yes --gpu auto
+```
+
+**There is a 4-bit version of the model itself too** —
+[`diffusion_models/minimax-h3-ref2va-int4.safetensors`](https://huggingface.co/sfumato-ai/MiniMax-H3-INT4)
+— 11.8 GB instead of 21.0, for 34–43% lower VRAM. Worth having on a small card, and it encodes your
+prompt several times faster. To be straight about it: Telamisu hands the engine `--quant dit=int8`
+today, so no button uses that file until it becomes a setting; the int8 checkpoint is what loads.
+Keep both if you have the disk.
+
+Budget-wise, `small` asks the engine for 7 GB of VRAM and 12 GB of RAM — deliberately *under* an 8 GB
+card, because a budget larger than the card is how you get an out-of-memory death. If the drive
+holding the models is nearly full, free space before rendering: weights, spill files and finished
+videos all live there. You will see `preload_codecs degraded to disk` in the log. That is the normal
+way a small box starts, not an error.
+
+### A second PC: copy the folder instead of downloading again
+
+Every weight is a plain file and the layout is the same on every machine, so a PC that already has
+them can hand them over — far quicker than pulling 48 GB again.
+
+```powershell
+# on the new PC: copy from an external SSD or a share on the other machine
+$dst = "$env:LOCALAPPDATA\tela\models"
+robocopy "E:\tela-models" $dst /E /COPY:DAT /DCOPY:DAT /R:2 /W:5 /NP /MT:8
+```
+
+Then, in order:
+
+1. `tela doctor` in a new window — it reads that folder and says what it can see.
+2. Put one word in `hub\profile.txt`: `dedicated`, `lite` or `small`. The profile belongs to the
+   *machine*, so the second PC usually wants a different one from the first; the launcher and the
+   page both read that file, and `HUB_PROFILE` still wins if you set it.
+3. One engine per graphics card. Close ComfyUI while it renders — the two fight over VRAM and the
+   loser dies.
+4. The page listens on `127.0.0.1` only, on purpose. It drives the card in the same box as the page,
+   so a weak laptop cannot point at a strong PC's GPU: install on each machine you want to render on.
 
 ## 4. Get Telamisu itself
 
