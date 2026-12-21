@@ -14,7 +14,7 @@
 param([switch]$Quiet)
 
 $ErrorActionPreference = 'Stop'
-$tests = @('parse-check.ps1', 'sidecar-boot-test.ps1', 'verify-report-test.ps1', 'prompts-test.ps1')
+$tests = @('parse-check.ps1', 'sidecar-boot-test.ps1', 'verify-report-test.ps1', 'prompts-test.ps1', 'fetch-test.ps1')
 $bad = @()
 
 foreach ($t in $tests) {
@@ -22,8 +22,14 @@ foreach ($t in $tests) {
     if (-not (Test-Path -LiteralPath $path)) { $bad += ($t + ' (missing)'); continue }
     Write-Host ''
     Write-Host ('--- ' + $t)
+    # Merging stderr into the output turns every line a test writes there into an error record, and
+    # under 'Stop' the first one of those ends the run over a message that is only information.
+    # The exit code below is the verdict; the merged output exists to show what failed.
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $path 2>&1 | ForEach-Object { $_.ToString() })
     $code = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
     if ($code -ne 0) {
         $bad += $t
         ($out | Select-String -Pattern 'FAIL|Exception|error CS|Cannot' | Select-Object -First 12) |

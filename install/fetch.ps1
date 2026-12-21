@@ -64,13 +64,29 @@ function Update-PullCommands {
     elseif ($script:Ui.AutoYes) { Write-Say '(assumed yes: this is what -Yes agreed to)' 'DarkGray'; $go = $true; $script:Ui.Assumed += 'engine pull' }
     else { $go = Test-Yes 'Run those now?' $true 'pull_consent' }
     if (-not $go) { Write-Say 'Skipped. The lines are in install-log.txt to paste later.' 'DarkGray'; return $false }
+    # Run exactly the line that was printed, in a child shell, the way every other command in this
+    # installer is run. Doing it with Invoke-Expression instead would evaluate the line as an
+    # *expression*, and "C:\some path\tela.exe" pull video --yes is not an expression - it stops,
+    # complaining about the word pull, and not one weight ever downloads. As a command line, which
+    # is what it was written to be, it runs; and it pastes into a terminal unchanged.
+    $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    if (-not (Test-Path -LiteralPath $ps)) { $ps = 'powershell.exe' }
     $allOk = $true
     foreach ($l in $lines) {
-        Write-InstallLog 'RUN: ' + $l
+        Write-InstallLog ('RUN: ' + $l)
+        # A real tool writes progress and notices to stderr - curl's progress bar, winget's
+        # banners, the engine's own log. Under $ErrorActionPreference = 'Stop' Windows PowerShell
+        # turns one such line into a fatal NativeCommandError, which would end the install in the
+        # middle of a download that is going fine. Loosen it for the child's duration and judge
+        # the command by its exit code, the only honest signal a native program gives.
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
         try {
-            Invoke-Expression $l
+            & $ps -NoProfile -ExecutionPolicy Bypass -Command $l
             $code = $LASTEXITCODE
         } catch { $code = 1; Write-Warn "could not run it: $($_.Exception.Message)" }
+        finally { $ErrorActionPreference = $prevEap }
+        if ($null -eq $code) { $code = 1 }
         if ($code -ne 0) { Write-Warn ("that pull exited with code " + $code); $allOk = $false }
         Write-InstallLog ("exit code " + $code + " (" + $l + ")")
     }
@@ -98,15 +114,26 @@ function Start-DirectDownload {
     $token = ''
     if ($env:HF_TOKEN) { $token = $env:HF_TOKEN }
     $shown = 'curl.exe -L --fail --retry 3 -C - -o "' + $part + '" "' + $url + '"'
+    if ($tool.name -eq 'bits') { $shown = 'Start-BitsTransfer -Source "' + $url + '" -Destination "' + $part + '"' }
+    elseif ($tool.name -eq 'iwr') { $shown = 'Invoke-WebRequest -Uri "' + $url + '" -OutFile "' + $part + '" -UseBasicParsing' }
     if ($token) { $shown += '   (-H "Authorization: Bearer <HF_TOKEN>", from your environment, not printed)' }
     Write-Host ''
     Write-Say ($Row.label + '   ~' + $Row.gb + ' GB') 'White'
     Write-Host ('      ' + $url) -ForegroundColor DarkGray
+    # The exact line, on the screen, before it runs - the rule every command here follows.
+    # Whatever the token turns out to be, this is the place it must not appear, so the
+    # placeholder above is the only form of it anyone ever sees.
+    Write-Host ('      ' + $shown) -ForegroundColor DarkGray
     if ($tool.name -ne 'curl') { Write-Say ('(curl.exe not found, using ' + $tool.name + ')') 'DarkGray' }
     Write-InstallLog ('GET ' + $url + ' -> ' + $dest + ' [' + $tool.name + ']')
 
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $ok = $false
+    # Same reason as in Update-PullCommands: curl writes its progress bar to stderr, and under
+    # 'Stop' that is a fatal error rather than a progress bar. Its exit code decides.
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
     if ($tool.name -eq 'curl') {
         $cargs = @('-L', '--fail', '--retry', '3', '--continue-at', '-', '--progress-bar', '-o', $part, $url)
         if ($token) { $cargs = @('-H', ('Authorization: Bearer ' + $token)) + $cargs }
@@ -128,6 +155,7 @@ function Start-DirectDownload {
             $ok = $true
         } catch { Write-Warn ("download failed: $($_.Exception.Message)") }
     }
+    } finally { $ErrorActionPreference = $prevEap }
     $sw.Stop()
     if (-not $ok) { Write-Say ('left in ' + $part + ' - run install.bat again and it resumes from where it stopped.') 'Yellow'; return $false }
 

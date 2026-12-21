@@ -233,8 +233,9 @@ Most of what follows is re-runnable in ten seconds, by anybody, on a machine wit
 
     powershell -NoProfile -ExecutionPolicy Bypass -File install\selftest\run.ps1
 
-Four scripts that build a fake models folder, a fake `profile.txt` and a person who types scripted
-answers, all under `%TEMP%`: no engine, no card, no download, nothing of yours touched. See
+Five scripts that build a fake models folder, a fake `profile.txt`, a person who types scripted answers
+and a downloader that writes a file of a chosen size, all under `%TEMP%`: no engine, no card, no
+download, nothing of yours touched. See
 `install/selftest/README.md` for what each covers and what it structurally cannot prove.
 
 Proven on one Windows 11 box (RTX 5090, 127 GB RAM, two NVMe drives, no engine installed, ffmpeg
@@ -260,8 +261,8 @@ present through winget), with `-Yes -DryRun`:
 - the engine's installer line is printed and **not** run under `-DryRun`; declining a consented
   command prints the line and keeps going;
 - which video model actually boots was tested against real files on disk, not against a running engine:
-  the three sidecar functions were lifted out of `hub/telamisu-server.ps1` by its own parser and run
-  against a fake models folder, two dozen ways — the answer in `profile.txt` wins over the card, a four-bit
+  the sidecar functions were lifted out of `hub/telamisu-server.ps1` by its own parser and run
+  against a fake models folder, thirty-odd ways — the answer in `profile.txt` wins over the card, a four-bit
   answer whose file is missing falls back to int8 and says why, the LoRA suffix moves with the format, a
   `small` card running the 19.5 GB file warns on every start (whether it was chosen or simply all that
   was installed), a big card stays quiet, and a missing checkpoint blocks the boot and names the file;
@@ -279,6 +280,18 @@ present through winget), with `-Yes -DryRun`:
   `2`, `1,3`, `1 3`, `all`, `none`, and an off-the-end number keeps the ticked boxes; a dry run never
   runs a consented command, declining is allowed, and saying yes runs exactly the line that was printed
   and reports its exit code;
+- the download stage was driven with the downloader replaced by a function that writes a file of a
+  chosen size — 31 checks, no address contacted: a file of the expected size lands under its final name
+  and the `.part` disappears, a file far short of what was promised is refused and kept as `.part` for
+  the next run instead of renamed, the tolerance honoured is the one in `catalog.json`, a downloader
+  that claims success and wrote nothing is not believed, an `HF_TOKEN` sitting in the environment never
+  reaches the screen (only the words `<HF_TOKEN>` do), the `pull` line carries the chosen format and the
+  chosen folder with no stray trailing backslash, and a command that was only shown is never logged as
+  run. Writing that check is what found two things that would have stopped a real install cold: the
+  `pull` line was being executed with `Invoke-Expression`, which cannot run a quoted path followed by
+  arguments at all, and a single line on stderr from `curl` or `winget` was fatal under the installer's
+  `Stop` preference. Both are fixed — pulls now go to a child PowerShell, so the line printed is the
+  line that runs, and external programs are judged by their exit code;
 - `-Verify` reports each check and exits 2 with the manual guide named; `-Uninstall` lists only what
   this installer wrote and deletes nothing without a typed `y`;
 - a `-DryRun` run leaves no folder behind — the models folder it offered to create was not created —

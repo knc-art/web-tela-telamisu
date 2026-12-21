@@ -1,0 +1,195 @@
+$ErrorActionPreference = 'Stop'
+$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path   # repo root: two levels up from install\selftest
+
+<#
+    The download stage, without downloading anything.
+
+    Nothing here touches a network: the module is asked for its downloader and answered with a
+    fake one, and its last-resort fetch is replaced by a function that writes a file of a chosen
+    size. That is enough to drive every decision the real stage makes after a transfer ends -
+    does the file land under its final name, is a short file refused, is a half file kept for the
+    next run, does the printed command keep the token off the screen - and those are the decisions
+    that decide whether somebody's evening of downloading survives a power cut.
+
+    What it cannot check: that the bytes are the right bytes. Resume, checksums and the engine's
+    own pull are the vendor's job and need a real address; see docs/BOOTSTRAP.md.
+#>
+
+. (Join-Path $Repo 'install\prompts.ps1')
+. (Join-Path $Repo 'install\fetch.ps1')
+
+# Scratch lives in %TEMP% like any test's would. TELA_SELFTEST_TMP can move it, because a sandboxed
+# shell virtualises writes made outside the project folder, and there an ordinary append comes back
+# as access denied a fraction of the time. That is a fault in the test bed, not in the stage under
+# test, and a check that fails for that reason trains people to ignore it.
+$scratch = if ($env:TELA_SELFTEST_TMP) { $env:TELA_SELFTEST_TMP } else { $env:TEMP }
+if (-not (Test-Path -LiteralPath $scratch)) { New-Item -ItemType Directory -Path $scratch -Force | Out-Null }
+$log  = Join-Path $scratch 'tela_selftest_fetch_log.txt'
+$root = Join-Path $scratch 'tela_selftest_fetch'
+if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
+New-Item -ItemType Directory -Path $root -Force | Out-Null
+if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
+Initialize-Ui -LogPath $log
+
+$fails  = 0
+$checks = 0
+$script:Printed      = @()     # everything the stage printed, captured instead of coloured
+$script:FakeBytes = 0       # how many bytes the pretend downloader writes
+$script:FakeWrite = $true   # whether it writes anything at all
+$script:Script    = New-Object System.Collections.Queue
+
+# Anything the modules print is collected here so it can be asserted on. The test's own lines go
+# straight to the console through T(), so output is still readable while it runs.
+function Write-Host {
+    param([Parameter(ValueFromRemainingArguments = $true)]$Message,
+          [object]$ForegroundColor, [switch]$NoNewline)
+    $script:Printed += ((@($Message) | ForEach-Object { [string]$_ }) -join ' ')
+}
+function T { param([string]$s) [Console]::WriteLine($s) }
+function Printed-Lines { $lines = @($script:Printed); $script:Printed = @(); return $lines }
+function Read-Host { param([Parameter(ValueFromRemainingArguments = $true)]$Prompt) return $script:Script.Dequeue() }
+
+# --- the two fakes -----------------------------------------------------------
+function Get-Downloader { return @{ name = 'iwr'; path = '' } }   # forces the route with no resume
+function Invoke-WebRequest {
+    param($Uri, $OutFile, [switch]$UseBasicParsing, $Authorization)
+    if ($script:FakeWrite) {
+        $bytes = New-Object byte[] $script:FakeBytes
+        [System.IO.File]::WriteAllBytes([string]$OutFile, $bytes)
+    }
+}
+
+# --- the assertions ----------------------------------------------------------
+function Check {
+    param([string]$What, [bool]$Got)
+    $script:checks++
+    if ($Got) { T ('  PASS  ' + $What) }
+    else { $script:fails++; T ('  FAIL  ' + $What) }
+}
+function Row {
+    param([string]$Id, [string]$Label, [double]$Gb, [string]$Path, [string]$State = '')
+    return [pscustomobject]@{ id = $Id; label = $Label; gb = $Gb; path = $Path; state = $State }
+}
+$cat = [pscustomobject]@{
+    size_tolerance = 0.03
+    files = @(
+        [pscustomobject]@{ id = 'img';   hf_repo = 'KNC-AI/fake'; hf_path = 'w/img.safetensors'; url = 'https://example.org/img' }
+        [pscustomobject]@{ id = 'gated'; url = 'https://example.org/gated' }   # listed, no verified address
+    )
+}
+
+T ''
+T '  where a file comes from'
+Check 'the address is read off the catalog entry, not invented' `
+      ((Resolve-HfUrl -Row (Row 'img' 'x' 1 'p') -Catalog $cat) -eq 'https://huggingface.co/KNC-AI/fake/resolve/main/w/img.safetensors')
+Check 'a file with no catalog entry has no address rather than a guessed one' `
+      ((Resolve-HfUrl -Row (Row 'novel' 'x' 1 'p') -Catalog $cat) -eq '')
+$gatePath = Join-Path $root 'gated\weight.bin'
+$gateOk = Start-DirectDownload -Row (Row 'gated' 'The gated one' 1 $gatePath) -Catalog $cat
+$gateTxt = (Printed-Lines) -join "`n"
+Check 'a file with no verified address is refused, and nothing is created' `
+      ((-not $gateOk) -and (-not (Test-Path -LiteralPath $gatePath)) -and ($gateTxt -match 'example\.org/gated'))
+Check 'the refusal says where to get it by hand' ($gateTxt -match 'page')
+
+T ''
+T '  what happens after a transfer ends'
+$want = 4096
+$gbMatch = [double]$want / 1GB
+$dest = Join-Path $root 'nested\deeper\img.safetensors'          # this folder does not exist yet
+$script:FakeBytes = $want
+$env:HF_TOKEN = 'hf_SENTINELneverprinted_0123456789'
+$ok = Start-DirectDownload -Row (Row 'img' 'The image model' $gbMatch $dest) -Catalog $cat
+$printed = (Printed-Lines) -join "`n"
+Remove-Item Env:\HF_TOKEN -ErrorAction SilentlyContinue
+Check 'a file of the expected size is moved to its final name' ($ok -and (Test-Path -LiteralPath $dest))
+Check 'the folder it needed was made on the way' (Test-Path -LiteralPath (Split-Path -Parent $dest))
+Check 'the .part is gone once the file is accepted' (-not (Test-Path -LiteralPath ($dest + '.part')))
+Check 'the exact command is printed before it runs' ($printed -match 'Invoke-WebRequest' -and $printed -match 'OutFile')
+Check 'the token is never printed, only the placeholder' ($printed -notmatch 'SENTINEL' -and $printed -match '<HF_TOKEN>')
+Check 'the log records what was fetched, not the bytes' ((Get-Content -LiteralPath $log -Raw) -match 'OK img')
+
+$short = Join-Path $root 'short\img.safetensors'
+$script:FakeBytes = 512
+$ok = Start-DirectDownload -Row (Row 'img' 'The image model' 0.001 $short) -Catalog $cat
+Check 'a file far smaller than promised is not accepted' (-not $ok)
+Check 'a refused file is kept as .part, so the next run can continue it' (Test-Path -LiteralPath ($short + '.part'))
+Check 'a refused file never takes over the real filename' (-not (Test-Path -LiteralPath $short))
+
+$tolerant = $cat.PSObject.Copy()
+$tolerant.size_tolerance = 0.9999
+$wide = Join-Path $root 'tolerant\img.safetensors'
+$ok = Start-DirectDownload -Row (Row 'img' 'The image model' 0.001 $wide) -Catalog $tolerant
+Check 'the size tolerance in the catalog is the one actually used' ($ok -and (Test-Path -LiteralPath $wide))
+
+$empty = Join-Path $root 'empty\img.safetensors'
+$script:FakeWrite = $false
+$ok = Start-DirectDownload -Row (Row 'img' 'The image model' $gbMatch $empty) -Catalog $cat
+$printed = (Printed-Lines) -join "`n"
+$script:FakeWrite = $true
+Check 'a downloader that claims success and writes nothing is not believed' (-not $ok -and $printed -match 'no file')
+
+T ''
+T '  the engine pull, which is the part the user consents to'
+$models = Join-Path $root 'models'
+$plan = [pscustomobject]@{ pull = @('image', 'video'); pull_quant = @('dit=w4a16');
+                           direct = @(); files = @(); models_dir = $models + '\' }
+$script:Ui.DryRun = $true
+$before = @($script:Ui.Commands).Count
+$r = Update-PullCommands -Tiers $plan.pull -Exe 'C:\nowhere\tela.exe' -Quant $plan.pull_quant -ModelsDir $plan.models_dir
+$printed = (Printed-Lines) -join "`n"
+$cmd = $script:Ui.Commands[@($script:Ui.Commands).Count - 1]
+Check 'a dry run shows the pull and runs nothing' (-not $r -and @($script:Ui.Commands).Count -eq ($before + 1) -and $cmd.run -eq $false)
+Check 'one line per tier, both of them on screen' (([regex]::Matches($printed, 'pull (image|video) --yes --gpu auto')).Count -eq 2)
+Check 'the video format picked earlier is carried into the pull' ($cmd.command -match '--quant dit=w4a16')
+Check 'the download is pointed at the folder the user chose' ($cmd.command -match ('--models "' + [regex]::Escape($models) + '"'))
+Check 'that folder is not passed with a stray trailing backslash' ($cmd.command -notmatch '\\"')
+Check 'a command that was only shown is never logged as run' ((Get-Content -LiteralPath $log -Raw) -notmatch 'RUN:')
+
+$script:Ui.DryRun = $false
+$script:Ui.NonInteractive = $false
+$script:Script.Clear()
+$script:Script.Enqueue('n')
+$r = Update-PullCommands -Tiers @('video') -Exe 'C:\nowhere\tela.exe' -Quant @() -ModelsDir ''
+Check 'declining the pull skips it and runs nothing' (-not $r -and ((Get-Content -LiteralPath $log -Raw) -notmatch 'RUN:'))
+
+$script:Ui.AutoYes = $true
+$engineExe = 'this-engine-does-not-exist-tela.exe'
+$shownLine = '"' + $engineExe + '" pull video --yes --gpu auto'
+$r = Update-PullCommands -Tiers @('video') -Exe $engineExe -Quant @() -ModelsDir ''
+$printed = (Printed-Lines) -join "`n"
+$cmd = $script:Ui.Commands[@($script:Ui.Commands).Count - 1]
+$logtxt = Get-Content -LiteralPath $log -Raw
+Check 'an engine that cannot be found is reported, not swallowed' `
+      (-not $r -and ($printed -match 'exited with code' -or $printed -match 'could not run it'))
+Check 'what ran is the line that was printed, unchanged' `
+      ($printed -match [regex]::Escape($shownLine) -and $logtxt -match ('RUN: ' + [regex]::Escape($shownLine)))
+Check 'what was attempted is in the log with its exit code' ($logtxt -match ('exit code 1 \(' + [regex]::Escape($shownLine) + '\)'))
+Check 'logging never had to give up on the way' ($printed -notmatch 'could not be written')
+Check 'a command that really ran is marked as run' ($cmd.run -eq $true)
+$script:Ui.AutoYes = $false
+
+T ''
+T '  the whole stage the way install.ps1 calls it'
+$plan2 = [pscustomobject]@{
+    pull = @()
+    direct = @( (Row 'img' 'The image model' 1 (Join-Path $root 'skip\img.safetensors')) )
+    files  = @( (Row 'vae' 'The VAE' 1 (Join-Path $root 'vae.bin') 'already here') )
+    models_dir = $root
+}
+$script:Ui.DryRun = $true
+$script:FakeWrite = $false      # were a dry run to download, it would write nothing and fail loudly
+$res = Install-Weights -Plan $plan2 -Machine @{} -Catalog $cat
+$printed = (Printed-Lines) -join "`n"
+Check 'a dry run fetches nothing and reports no failure' ($res.done -eq 0 -and @($res.failed).Count -eq 0)
+Check 'a dry run says what it would fetch' ($printed -match 'would fetch The image model')
+Check 'a file already on disk is named as skipped, not re-fetched' ($printed -match 'skipped, already there: The VAE')
+$script:FakeWrite = $true
+
+Check 'the downloader is always one of the three known routes' (@('curl', 'bits', 'iwr') -contains (Get-Downloader).name)
+
+Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue
+T ''
+if ($fails -eq 0) { T ('FETCH: all ' + $checks + ' checks passed'); exit 0 }
+T ('FETCH: ' + $fails + ' of ' + $checks + ' checks FAILED')
+exit 1

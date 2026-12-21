@@ -46,18 +46,44 @@ point of the list is that every item is a bug somebody could actually hit on a s
   list in `docs/BOOTSTRAP.md`.
 
 - `install/selftest/run.ps1` — the checks that need no card, no engine and no download, now part of the
-  repo instead of one person's temp folder. Four scripts build a fake models folder, a fake
-  `profile.txt` and a person who types scripted answers, all under `%TEMP%`, and cover which video model
-  boots, what `-Verify` reports for each combination of files and profile lines, and every question the
-  installer asks. CI runs them on Windows PowerShell 5.1. `install/selftest/README.md` says what each
-  covers and what it structurally cannot prove.
+  repo instead of one person's temp folder. Five scripts build a fake models folder, a fake
+  `profile.txt`, a person who types scripted answers and a downloader that writes a file of a chosen
+  size, all under `%TEMP%`, and cover which video model boots, what `-Verify` reports for each
+  combination of files and profile lines, every question the installer asks, and the download stage's
+  decisions after a transfer ends — right size renamed into place, short file refused, half file kept,
+  token kept off the screen. CI runs them on Windows PowerShell 5.1. `install/selftest/README.md` says
+  what each covers and what it structurally cannot prove.
 
 Tested by a dry run on one Windows 11 box, and by fetching one 0.56 GB file for real and deleting it
-again — and re-runnable in ten seconds with `install\selftest\run.ps1`. No install has been completed by
-it yet and it has not seen a card under 24 GB. The limits are listed in
-[docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
+again — and re-runnable in ten seconds with `install\selftest\run.ps1` (five scripts, 31 of them checks
+on the download stage alone). No install has been completed by it yet and it has not seen a card under
+24 GB. The limits are listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
 
 ### Fixed
+
+- **The engine's own download could never run.** The `tela pull` lines were executed with
+  `Invoke-Expression`, which reads a line as an *expression* — and `"C:\some path\tela.exe" pull video
+  --yes` is not an expression: it stops, complaining about the word `pull`. Every file would have been
+  skipped and the screen would have said the engine failed to run. Pulls are now run the way every other
+  command here is run: printed in full, then handed to a child PowerShell, so the line you read is the
+  line that ran, and it pastes into a terminal unchanged.
+
+- **A progress bar could end the install.** The installer runs under `$ErrorActionPreference = 'Stop'`,
+  and on Windows PowerShell one line written to stderr by an external program becomes a fatal error under
+  that setting. `curl --progress-bar`, `winget`'s notices and the engine's own logging all write to
+  stderr in the normal course of events, inside the `try` blocks around them. Those three places now
+  loosen the preference for the duration of the child program and judge it by its exit code, which is the
+  only honest signal a native tool gives.
+
+- **The record of what was attempted was itself broken.** `Write-InstallLog 'RUN: ' + $l` handed the
+  function three arguments and threw, so the line noting an attempted engine pull never appeared — and
+  under `Stop` it would have ended the run immediately after *Start*. Separately, a locked log file
+  switched logging off in silence while the screen went on promising the line was in `install-log.txt` to
+  paste. There is now one retry a moment later, and if it still fails, one sentence saying so.
+
+- The exact command for the direct-download routes was assembled and then never printed, so only the URL
+  was visible. All three routes — `curl.exe`, BITS, and the last-resort `Invoke-WebRequest` — now show
+  the line they are about to run, with `<HF_TOKEN>` still the only form of a token anyone ever sees.
 
 - The installer's file list was checked against Hugging Face rather than trusted from the docs: the
   4-bit Ref2VA path was wrong (its files live under `dit/`), three sizes were a few percent out, and

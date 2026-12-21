@@ -42,9 +42,21 @@ function Write-InstallLog {
     param([string]$Line)
     if (-not $script:Ui.LogPath) { return }
     # No tokens, no file contents, no environment dumps - decisions and commands only.
-    try {
-        Add-Content -LiteralPath $script:Ui.LogPath -Value ((Get-Date -Format 'HH:mm:ss') + '  ' + $Line) -Encoding UTF8
-    } catch { $script:Ui.LogPath = '' }
+    # A write that fails is nearly always somebody else holding the file - an editor, an
+    # antivirus scan, the folder being copied somewhere - so try once more a moment later.
+    # And when we do give up, say it on screen: a log that stopped writing in silence is
+    # worse than one that admits it, because the whole point of it is the line you paste
+    # when something needs doing by hand.
+    for ($try = 1; $try -le 2; $try++) {
+        try {
+            Add-Content -LiteralPath $script:Ui.LogPath -Value ((Get-Date -Format 'HH:mm:ss') + '  ' + $Line) -Encoding UTF8
+            return
+        } catch {
+            if ($try -eq 1) { Start-Sleep -Milliseconds 250; continue }
+            $script:Ui.LogPath = ''
+            Write-Host ('    (install-log.txt could not be written, so nothing further is being logged: ' + $_.Exception.Message + ')') -ForegroundColor Yellow
+        }
+    }
 }
 
 function Write-Step {
@@ -250,6 +262,11 @@ function Invoke-ConsentedCommand {
     if (-not (Test-Path -LiteralPath $ps)) { $ps = 'powershell.exe' }
     Write-InstallLog "RUN ($Title): $Command"
     Push-Location
+    # winget and curl write ordinary notices to stderr. Under 'Stop' Windows PowerShell reads one
+    # of those as a fatal error, so the install would die on a step that actually worked. The exit
+    # code is what decides here, so let the noise pass through as noise.
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     try {
         if ($Cwd) { Set-Location -LiteralPath $Cwd }
         & $ps -NoProfile -ExecutionPolicy Bypass -Command $Command
@@ -258,8 +275,10 @@ function Invoke-ConsentedCommand {
         $code = 1
         Write-Warn "could not run it: $($_.Exception.Message)"
     } finally {
+        $ErrorActionPreference = $prevEap
         Pop-Location
     }
+    if ($null -eq $code) { $code = 1 }   # no exit code at all means it never started
     $entry = $script:Ui.Commands[$script:Ui.Commands.Count - 1]
     $entry.run = $true
     $entry.code = $code
