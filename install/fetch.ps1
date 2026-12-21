@@ -1,0 +1,164 @@
+# ---------------------------------------------------------------------------
+#  Telamisu bootstrap - fetch module
+#
+#  Does the downloading, and nothing else. Two routes, both the user's own machine
+#  talking to the vendor:
+#
+#    pull    `tela pull <tier> --yes --gpu auto`   - the engine fetches and verifies
+#    direct  Hugging Face resolve URL, via curl.exe / BITS / Invoke-WebRequest
+#
+#  Rules:
+#    - every command is printed before it runs.
+#    - an HF_TOKEN, if you have one in your environment, is passed as an argument to
+#      the downloader and never written to disk and never printed: the line shown has
+#      <HF_TOKEN> where the secret would be.
+#    - bytes land in <file>.part and are renamed only after the size checks out, so
+#      Ctrl-C in the middle costs nothing: the next run resumes that file.
+# ---------------------------------------------------------------------------
+
+function Get-Downloader {
+    <# curl.exe ships with Windows 10 1803 and later; BITS is the next best thing
+       because it also resumes. Invoke-WebRequest is the last resort - it cannot. #>
+    $c = Get-Command curl.exe -ErrorAction SilentlyContinue
+    if ($c) { return @{ name = 'curl'; path = [string]$c.Source } }
+    try {
+        if (Get-Module -ListAvailable -Name BitsTransfer) { return @{ name = 'bits'; path = '' } }
+        Import-Module BitsTransfer -ErrorAction SilentlyContinue
+        if (Get-Command Start-BitsTransfer -ErrorAction SilentlyContinue) { return @{ name = 'bits'; path = '' } }
+    } catch {}
+    return @{ name = 'iwr'; path = '' }
+}
+
+function Resolve-HfUrl {
+    param($Row, $Catalog)
+    $f = $null
+    foreach ($x in @($Catalog.files)) { if ($x.id -eq $Row.id) { $f = $x } }
+    if (-not $f -or -not $f.hf_repo -or -not $f.hf_path) { return '' }
+    return ('https://huggingface.co/' + $f.hf_repo + '/resolve/main/' + $f.hf_path)
+}
+
+function Update-PullCommands {
+    <# One printed block, one yes, then they run in order. Asking per tier would be
+       five identical questions in a row, which is how installers get said yes to
+       without being read. #>
+    param([array]$Tiers, [string]$Exe)
+    $lines = @()
+    foreach ($t in $Tiers) {
+        $lines += ('"' + $Exe + '" pull ' + $t + ' --yes --gpu auto')
+    }
+    Write-Host ''
+    Write-Say 'The engine downloads its own weights and checks their checksums. It would run:' 'White'
+    foreach ($l in $lines) { Write-Host ('      ' + $l) -ForegroundColor Yellow }
+    Write-Say 'Your machine talks to the model host directly. We store no copy of any of it.' 'DarkGray'
+    $script:Ui.Commands += @{ title = 'engine pull'; command = ($lines -join '  ;  '); run = $false }
+    $go = $false
+    if ($script:Ui.DryRun) { Write-Say '(dry run: shown, not run)' 'DarkGray' }
+    elseif ($script:Ui.AutoYes) { Write-Say '(assumed yes: this is what -Yes agreed to)' 'DarkGray'; $go = $true; $script:Ui.Assumed += 'engine pull' }
+    else { $go = Test-Yes 'Run those now?' $true 'pull_consent' }
+    if (-not $go) { Write-Say 'Skipped. The lines are in install-log.txt to paste later.' 'DarkGray'; return $false }
+    $allOk = $true
+    foreach ($l in $lines) {
+        Write-InstallLog 'RUN: ' + $l
+        try {
+            Invoke-Expression $l
+            $code = $LASTEXITCODE
+        } catch { $code = 1; Write-Warn "could not run it: $($_.Exception.Message)" }
+        if ($code -ne 0) { Write-Warn ("that pull exited with code " + $code); $allOk = $false }
+        Write-InstallLog ("exit code " + $code + " (" + $l + ")")
+    }
+    $entry = $script:Ui.Commands[$script:Ui.Commands.Count - 1]
+    $entry.run = $true
+    return $allOk
+}
+
+function Start-DirectDownload {
+    param($Row, $Catalog, [string]$ModelsDir)
+    $url = Resolve-HfUrl -Row $Row -Catalog $Catalog
+    if (-not $url) { Write-Warn ('no direct link for ' + $Row.id + ' - get it from ' + $Row.note); return $false }
+    $dest = $Row.path
+    $dir  = Split-Path -Parent $dest
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $part = $dest + '.part'
+    $tool = Get-Downloader
+    $token = ''
+    if ($env:HF_TOKEN) { $token = $env:HF_TOKEN }
+    $shown = 'curl.exe -L --fail --retry 3 -C - -o "' + $part + '" "' + $url + '"'
+    if ($token) { $shown += '   (-H "Authorization: Bearer <HF_TOKEN>", from your environment, not printed)' }
+    Write-Host ''
+    Write-Say ($Row.label + '   ~' + $Row.gb + ' GB') 'White'
+    Write-Host ('      ' + $url) -ForegroundColor DarkGray
+    if ($tool.name -ne 'curl') { Write-Say ('(curl.exe not found, using ' + $tool.name + ')') 'DarkGray' }
+    Write-InstallLog ('GET ' + $url + ' -> ' + $dest + ' [' + $tool.name + ']')
+
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $ok = $false
+    if ($tool.name -eq 'curl') {
+        $cargs = @('-L', '--fail', '--retry', '3', '--continue-at', '-', '--progress-bar', '-o', $part, $url)
+        if ($token) { $cargs = @('-H', ('Authorization: Bearer ' + $token)) + $cargs }
+        & $tool.path @cargs
+        $ok = ($LASTEXITCODE -eq 0)
+        if (-not $ok) { Write-Warn ('curl exited with code ' + $LASTEXITCODE) }
+    } elseif ($tool.name -eq 'bits') {
+        if ($token) { Write-Warn 'BITS cannot carry your HF_TOKEN, so a licence-gated repository needs curl.exe; trying anyway in case this one is open' }
+        try {
+            Start-BitsTransfer -Source $url -Destination $part
+            $ok = $true
+        } catch { Write-Warn ("BITS failed: $($_.Exception.Message)") }
+    } else {
+        Write-Warn 'this machine has no curl and no BITS, so an interrupted download cannot resume'
+        try {
+            $h = @{}
+            if ($token) { $h['Authorization'] = ('Bearer ' + $token) }
+            Invoke-WebRequest -Uri $url -OutFile $part -UseBasicParsing @h
+            $ok = $true
+        } catch { Write-Warn ("download failed: $($_.Exception.Message)") }
+    }
+    $sw.Stop()
+    if (-not $ok) { Write-Say ('left in ' + $part + ' - run install.bat again and it resumes from where it stopped.') 'Yellow'; return $false }
+
+    if (-not (Test-Path -LiteralPath $part)) { Write-Warn 'the downloader reported success but wrote no file'; return $false }
+    $len = (Get-Item -LiteralPath $part).Length
+    $want = ([double]$Row.gb) * 1GB
+    $tol = 0.03
+    try { if ($Catalog.size_tolerance) { $tol = [double]$Catalog.size_tolerance } } catch {}
+    $secs = [math]::Max(1, [math]::Round($sw.Elapsed.TotalSeconds, 0))
+    $rate = [math]::Round(($len / 1MB) / $secs, 1)
+    if ($want -gt 0 -and [math]::Abs($len - $want) / $want -gt $tol) {
+        Write-Warn ('got ' + [math]::Round($len / 1GB, 2) + ' GB where ~' + [math]::Round($want / 1GB, 2) + ' GB was expected. Kept as ' + $part + ' so nothing is overwritten.')
+        return $false
+    }
+    Move-Item -LiteralPath $part -Destination $dest -Force
+    Write-Say ('done - ' + [math]::Round($len / 1GB, 2) + ' GB in ' + $secs + ' s (' + $rate + ' MB/s)') 'Green'
+    Write-InstallLog ('OK ' + $Row.id + ' ' + [math]::Round($len / 1GB, 2) + ' GB in ' + $secs + 's')
+    return $true
+}
+
+function Install-Weights {
+    <# Step 9. Reports per file: skipped, resumed, done. Nothing here is fatal - the
+       verify step is what decides whether the install works, and it can be rerun. #>
+    param($Plan, $Machine, $Catalog)
+    $done = 0; $failed = @()
+    if (@($Plan.pull).Count -gt 0) {
+        if (Update-PullCommands -Tiers @($Plan.pull) -Exe $Machine.engine.exe) { $done += @($Plan.pull).Count }
+        else { $failed += @($Plan.pull) }
+    }
+    foreach ($r in @($Plan.direct)) {
+        if ($script:Ui.DryRun) { Write-Say ('(dry run) would fetch ' + $r.label) 'DarkGray'; continue }
+        if (Start-DirectDownload -Row $r -Catalog $Catalog -ModelsDir $Plan.models_dir) { $done++ } else { $failed += $r.id }
+    }
+    foreach ($r in @($Plan.files)) {
+        if ($r.state -eq 'already here') { Write-Say ('skipped, already there: ' + $r.label) 'DarkGray' }
+    }
+    Write-Host ''
+    if ($failed.Count -eq 0) {
+        Write-Say 'everything the plan asked for is in place.' 'Green'
+    } else {
+        Write-Warn ('these did not finish: ' + (@($failed) -join ', '))
+        Write-Say 'Run install.bat again - it re-reads the folder and picks up where this stopped.'
+    }
+    return @{ done = $done; failed = @($failed) }
+}
+
+if ($MyInvocation.InvocationName -eq '.') { } else {
+    Write-Host 'fetch.ps1 is dot-sourced by install.ps1; run install.ps1 instead.'
+}

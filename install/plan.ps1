@@ -1,0 +1,214 @@
+# ---------------------------------------------------------------------------
+#  Telamisu bootstrap - plan module
+#
+#  Two jobs, in this order:
+#    1. New-InstallPlan  - turn "what this PC is" plus "what you want to make"
+#                          into an exact list of files, with a route for each.
+#    2. Show-Plan / Approve-Plan - print that as one plain-English screen and ask
+#                          ONCE whether to start. Nothing above this file writes.
+#
+#  The plan is built from catalog.json unless an engine is installed, in which case
+#  the engine's own answers win (Get-EngineTruth in install.ps1 folds them in).
+# ---------------------------------------------------------------------------
+
+function Get-CatalogFile {
+    param($Catalog, [string]$Id)
+    foreach ($f in @($Catalog.files)) { if ($f.id -eq $Id) { return $f } }
+    return $null
+}
+
+function Get-EngineTruth {
+    <# What the engine itself says it can fetch and what it can see. Called only when
+       tela.exe exists, and every failure here is a shrug, not a stop: the plan then
+       falls back to the catalog and says so. #>
+    param([string]$Exe, $Catalog)
+    $t = @{ tiers = @(); doctor_json = $null; notes = @() }
+    if (-not $Exe) { return $t }
+    try {
+        $help = & $Exe pull --help 2>&1 | Out-String
+        foreach ($tier in @('ref2va', 'fl2va', 'image', 'upscale', 'text-encoder', 'vae')) {
+            if ($help -match ('(?im)^\s*' + [regex]::Escape($tier) + '\b')) { $t.tiers += $tier }
+        }
+        if ($t.tiers.Count -eq 0 -and $help) {
+            $t.notes += 'the engine answered `tela pull --help` but the tier names did not match ours, so the catalog list is used'
+        }
+    } catch { $t.notes += "tela pull --help did not run: $($_.Exception.Message)" }
+    try {
+        $raw = & $Exe doctor --json 2>$null | Out-String
+        if ($raw.Trim()) { $t.doctor_json = ($raw | ConvertFrom-Json) }
+    } catch { $t.notes += 'tela doctor --json is not available on this engine version; it will still run in the verify step' }
+    return $t
+}
+
+function New-InstallPlan {
+    <# Returns:
+         files    ordered rows @{ id label path route state gb note }
+         pull     tiers to hand to `tela pull`
+         direct   rows to download straight from Hugging Face
+         total_gb present_gb fetch_gb
+         profile  name + budgets + why
+         spill    folder on the same drive as the models folder #>
+    param($Machine, $Catalog, [array]$Goals, [string]$ProfileName, [string]$ModelsDir,
+          [hashtable]$EngineTruth = $null, [switch]$ShowInt4)
+
+    if (-not $EngineTruth) { $EngineTruth = @{ tiers = @(); notes = @() } }
+    $p = @{
+        models_dir = $ModelsDir
+        spill      = ((Split-Path -Qualifier $ModelsDir) + '\tela-spill')
+        files = @(); pull = @(); direct = @(); notes = @()
+        total_gb = 0.0; present_gb = 0.0; fetch_gb = 0.0
+        profile = $ProfileName
+        budgets = $Catalog.profiles.($ProfileName)
+    }
+    if ($p.spill -eq $ModelsDir) { $p.spill = (Join-Path $ModelsDir '..\spill') }
+
+    $want = @{}
+    foreach ($g in @($Goals)) { $want[$g.id] = $true }
+
+    # 1. what must exist for the engine to boot at all
+    $rows = @($Catalog.files | Where-Object { $_.role -eq 'boot' })
+    # 2. the text encoder the chosen profile names - the wrong file here is "file not found"
+    $te = @($Catalog.files | Where-Object { $_.role -eq 'profile' -and @($_.profiles) -contains $ProfileName })
+    $rows += $te
+    # 3. the goals - resolved back through the catalog, because the caller hands us
+    #    its own chosen items and only the catalog knows which files each one adds
+    foreach ($g in @($Goals)) {
+        $cg = $null
+        foreach ($x in @($Catalog.goals)) { if ($x.id -eq $g.id) { $cg = $x } }
+        if (-not $cg) {
+            $p.notes += ('the catalog has no entry for the goal "' + $g.id + '", so nothing extra was added for it')
+            continue
+        }
+        foreach ($fid in @($cg.adds)) {
+            $f = Get-CatalogFile -Catalog $Catalog -Id $fid
+            if ($f) { $rows += $f } else { $p.notes += ('goal ' + $cg.id + ' names a file the catalog does not have: ' + $fid) }
+        }
+    }
+    # 4. the int4 DiT: shown as the option it would take, never fetched
+    if ($ShowInt4) {
+        $i4 = Get-CatalogFile -Catalog $Catalog -Id 'ref2va.int4'
+        if ($i4) { $rows += $i4 }
+    }
+
+    $inv = $Machine.inventory
+    foreach ($f in $rows) {
+        $gb = 0.0
+        try { $gb = [double]$f.approx_gb } catch {}
+        $row = @{
+            id   = $f.id
+            label = $(if ($f.filename) { $f.filename } else { '(found from the engine)' })
+            path = $(if ($f.filename) { Join-Path (Join-Path $ModelsDir $f.subdir) $f.filename } else { $ModelsDir })
+            route = 'direct'
+            state = 'to fetch'
+            gb = $gb
+            note = [string]$f.note
+            tier = $f.pull_tier
+            gated = [bool]$f.gated
+            discover = [bool]$f.discover_from_engine
+        }
+        $p.total_gb += $gb
+        $known = @($EngineTruth.tiers)
+        if ($row.discover) {
+            $row.route = 'engine'
+            $row.state = 'ask the engine'
+            if (-not $Machine.engine.found) { $row.state = 'not fetched' }
+        } elseif ($f.enabled -eq $false) {
+            $row.route = 'none'; $row.state = 'not used'; $row.gb = 0
+        } elseif ($row.tier -and $Machine.engine.found -and ($known.Count -eq 0 -or $known -contains $row.tier)) {
+            $row.route = 'pull'
+        }
+        $hit = @($inv.present | Where-Object { $_.id -eq $f.id })
+        $bad = @($inv.wrong_size | Where-Object { $_.id -eq $f.id })
+        if ($row.state -notin @('not used', 'ask the engine', 'not fetched')) {
+            if ($bad.Count -gt 0) {
+                $row.state = 'wrong size'
+                $row.note = 'found ' + $hit[0].gb + ' GB where ~' + $hit[0].expected_gb + ' GB is expected - re-download'
+            } elseif ($hit.Count -gt 0) {
+                $row.state = 'already here'; $row.gb = $hit[0].gb
+                $p.present_gb += $hit[0].gb
+            }
+        }
+        if ($row.state -in @('to fetch', 'wrong size')) { $p.fetch_gb += [double]$f.approx_gb }
+        if ($row.route -eq 'pull' -and $p.pull -notcontains $row.tier) { $p.pull += $row.tier }
+        if ($row.route -eq 'direct' -and $row.state -in @('to fetch', 'wrong size')) { $p.direct += $row }
+        $p.files += $row
+    }
+
+    foreach ($n in @($EngineTruth.notes)) { $p.notes += $n }
+    $p.total_gb = [math]::Round($p.total_gb, 1)
+    $p.present_gb = [math]::Round($p.present_gb, 1)
+    $p.fetch_gb = [math]::Round($p.fetch_gb, 1)
+    return $p
+}
+
+function Show-Plan {
+    param($Plan, $Machine, [array]$Goals)
+    $b = $Plan.budgets
+    Write-Host ''
+    Write-Host '    Here is what I would do. Read it; nothing starts until you say so.' -ForegroundColor White
+    Write-Host ''
+    Write-Fact 'this machine' $(if ($Machine.gpu.cards.Count -gt 0) { ($Machine.gpu.cards[0].name) + ', ' + $Machine.vram_gb + ' GB VRAM, driver ' + $Machine.gpu.cards[0].driver } else { 'no GPU found' })
+    Write-Fact 'memory'      ($Machine.ram.total_gb.ToString() + ' GB installed, ' + $Machine.ram.free_gb.ToString() + ' GB free right now, ' + $Machine.ram.cores.ToString() + ' cores')
+    Write-Fact 'profile'     ($Plan.profile + ' - VRAM cap ' + $b.vram + ', RAM budget ' + $b.ram + ', GPU use ' + [string]$b.gpu_limit + '%')
+    Write-Fact 'weights go'  $Plan.models_dir
+    Write-Fact 'spill goes'  $Plan.spill
+    Write-Fact 'you want'    ((@($Goals | ForEach-Object { $_.id }) -join ', '))
+    Write-Host ''
+    Write-Host '    Files:' -ForegroundColor White
+    foreach ($r in $Plan.files) {
+        $line = '      ' + $r.state.PadRight(14) + (('{0:0.#}' -f $r.gb).PadLeft(6)) + ' GB  ' + $r.label
+        $colour = 'Gray'
+        if ($r.state -eq 'already here') { $colour = 'DarkGreen'; $line += '   (skip)' }
+        elseif ($r.state -eq 'to fetch' -or $r.state -eq 'wrong size') { $colour = 'White'; $line += '   (' + $r.route + ')' }
+        elseif ($r.state -eq 'not used') { $colour = 'DarkGray' }
+        elseif ($r.state -eq 'not fetched') { $colour = 'Yellow'; $line += '   the engine names these files, and no engine is installed yet' }
+        Write-Host $line -ForegroundColor $colour
+    }
+    Write-Host ''
+    Write-Fact 'total'    ($Plan.total_gb.ToString() + ' GB for everything this setup needs')
+    Write-Fact 'already'  ($Plan.present_gb.ToString() + ' GB of that is on this machine already')
+    Write-Fact 'to get'   ($Plan.fetch_gb.ToString() + ' GB' + $(if ($Plan.pull.Count -gt 0) { '  (of which the engine pulls: ' + (@($Plan.pull) -join ', ') + ')' } else { '' })) 'Cyan'
+    foreach ($n in $Plan.notes) { Write-Warn $n }
+    $free = 0.0
+    foreach ($d in $Machine.disks) { if ($d.root -eq (Split-Path -Qualifier $Plan.models_dir) + '\') { $free = $d.free_gb } }
+    if ($free -gt 0) {
+        $after = [math]::Round($free - $Plan.fetch_gb - 20, 1)
+        Write-Fact 'that drive' ($free.ToString() + ' GB free now, about ' + $after.ToString() + ' GB free afterwards')
+        if ($after -lt 10) { Write-Warn 'that leaves very little room for finished videos and spill files - consider a bigger drive or fewer goals' }
+    }
+    return $true
+}
+
+function Approve-Plan {
+    <# The single approval. y starts, e goes back to the goals, anything else stops
+       without touching the machine. #>
+    param($Plan)
+    Write-Host ''
+    if ($script:Ui.DryRun) {
+        Write-Say '-DryRun was given, so this is where it stops: no downloads, no changes.' 'Cyan'
+        return $false
+    }
+    $speed = 0.0
+    $s = Read-Answer 'How fast is your internet, in MB per second? (a fibre line is 20-100)' '30' 'speed'
+    if (-not [double]::TryParse(($s -replace '[^\d.]'), [ref]$speed)) { $speed = 30 }
+    if ($Plan.fetch_gb -gt 0 -and $speed -gt 0) {
+        $mins = [math]::Round(($Plan.fetch_gb * 1024) / $speed / 60, 0)
+        $est = if ($mins -ge 60) { ('{0:0.#} hours' -f ($mins / 60)) } else { ($mins.ToString() + ' minutes') }
+        Write-Fact 'expect' ('about ' + $est + ' at ' + $speed + ' MB/s, and it resumes if you stop it')
+    }
+    $ans = 'n'
+    if ($script:Ui.AutoYes) {
+        Write-Say '(assumed yes: -Yes approved this plan)' 'DarkGray'
+        $script:Ui.Assumed += 'plan approval'
+        $ans = 'y'
+    } else {
+        $typed = Read-Host '    Start?  [y/N/e(dit the goals)]'
+        $ans = if ([string]::IsNullOrWhiteSpace($typed)) { 'n' } else { $typed.Trim().ToLower() }
+    }
+    Write-InstallLog ("plan approval: " + $ans)
+    return $ans
+}
+
+if ($MyInvocation.InvocationName -eq '.') { } else {
+    Write-Host 'plan.ps1 is dot-sourced by install.ps1; run install.ps1 instead.'
+}
