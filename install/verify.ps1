@@ -98,10 +98,18 @@ function Get-VerifyReport {
     if ($Machine.engine.found) {
         $out = ''
         $code = 1
+        # Its warnings arrive on stderr, and Windows PowerShell reads a stderr line as a fatal error
+        # under $ErrorActionPreference = 'Stop'. Without the loosening below an engine that is
+        # perfectly healthy but talkative would land in the catch, keep $code at 1, and be reported
+        # as failing its own doctor - a wrong verdict on the one screen people trust to be true.
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
         try {
             $out = (& $Machine.engine.exe doctor 2>&1 | Out-String)
             $code = $LASTEXITCODE
         } catch { $out = $_.Exception.Message }
+        finally { $ErrorActionPreference = $prevEap }
+        if ($null -eq $code) { $code = 1 }
         $tail = (@($out -split "`r?`n" | Where-Object { $_ -ne '' }) | Select-Object -Last 6) -join ' | '
         if ($code -eq 0) { $rows += @{ label = 'tela doctor'; verdict = 'ok'; detail = 'exit 0' } }
         else { $rows += @{ label = 'tela doctor'; verdict = 'no'; detail = ('exit ' + $code + ' - ' + $tail) } }

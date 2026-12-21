@@ -37,7 +37,9 @@ $int4Path = Join-Path $Models 'diffusion_models\minimax-h3-fl2va-int4.safetensor
 $script:ModelsDir = $Models
 
 $fails = 0
+$checks = 0
 function Check($name, $cond, $detail) {
+    $script:checks++
     if ($cond) { Write-Host ("PASS  " + $name) }
     else { $script:fails++; Write-Host ("FAIL  " + $name + "   " + $detail) }
 }
@@ -139,5 +141,5 @@ $script:DitHint = 'auto'
 
 Remove-Item -LiteralPath $Root -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ''
-Write-Host $(if ($fails -eq 0) { 'DIT CHOICE: all checks passed' } else { "DIT CHOICE: $fails FAILED" })
+Write-Host $(if ($fails -eq 0) { ('DIT CHOICE: all ' + $script:checks + ' checks passed') } else { "DIT CHOICE: $fails FAILED" })
 exit $(if ($fails -eq 0) { 0 } else { 1 })

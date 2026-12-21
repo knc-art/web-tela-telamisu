@@ -21,7 +21,9 @@ $script:Ui.NonInteractive = $false
 $script:Ui.AutoYes = $false
 
 $fails = 0
+$checks = 0
 function Check($name, $cond, $got) {
+    $script:checks++
     if ($cond) { Write-Host ('PASS  ' + $name) }
     else { $script:fails++; Write-Host ('FAIL  ' + $name + '   got: ' + $got) }
 }
@@ -117,5 +119,5 @@ Check 'the log records a declined command too' ($log -match 'DECLINED \(winget n
 Remove-Item -LiteralPath (Join-Path $env:TEMP 'tela_prompts_log.txt') -Force -ErrorAction SilentlyContinue
 
 Write-Host ''
-Write-Host $(if ($fails -eq 0) { 'PROMPTS: all checks passed' } else { 'PROMPTS: ' + $fails + ' FAILED' })
+Write-Host $(if ($fails -eq 0) { ('PROMPTS: all ' + $script:checks + ' checks passed') } else { 'PROMPTS: ' + $fails + ' FAILED' })
 exit $(if ($fails -eq 0) { 0 } else { 1 })

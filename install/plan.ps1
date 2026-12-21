@@ -24,19 +24,30 @@ function Get-EngineTruth {
     param([string]$Exe, $Catalog)
     $t = @{ tiers = @(); doctor_json = $null; notes = @() }
     if (-not $Exe) { return $t }
+    # A command-line tool writes help, banners and progress to stderr as readily as to stdout, and
+    # Windows PowerShell turns one such line into a fatal error whenever $ErrorActionPreference is
+    # 'Stop' - which the whole installer runs under. Without this guard a perfectly healthy engine
+    # that merely talks on stderr would answer "did not run", the tier list would be thrown away, and
+    # the plan would quietly fall back to the catalog while blaming the engine.
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     try {
-        $help = & $Exe pull --help 2>&1 | Out-String
-        foreach ($tier in @('ref2va', 'fl2va', 'image', 'upscale', 'text-encoder', 'vae')) {
-            if ($help -match ('(?im)^\s*' + [regex]::Escape($tier) + '\b')) { $t.tiers += $tier }
-        }
-        if ($t.tiers.Count -eq 0 -and $help) {
-            $t.notes += 'the engine answered `tela pull --help` but the tier names did not match ours, so the catalog list is used'
-        }
-    } catch { $t.notes += "tela pull --help did not run: $($_.Exception.Message)" }
-    try {
-        $raw = & $Exe doctor --json 2>$null | Out-String
-        if ($raw.Trim()) { $t.doctor_json = ($raw | ConvertFrom-Json) }
-    } catch { $t.notes += 'tela doctor --json is not available on this engine version; it will still run in the verify step' }
+        try {
+            $help = & $Exe pull --help 2>&1 | Out-String
+            foreach ($tier in @('ref2va', 'fl2va', 'image', 'upscale', 'text-encoder', 'vae')) {
+                if ($help -match ('(?im)^\s*' + [regex]::Escape($tier) + '\b')) { $t.tiers += $tier }
+            }
+            if ($t.tiers.Count -eq 0 -and $help) {
+                $t.notes += 'the engine answered `tela pull --help` but the tier names did not match ours, so the catalog list is used'
+            }
+        } catch { $t.notes += "tela pull --help did not run: $($_.Exception.Message)" }
+        try {
+            # stderr stays discarded here on purpose: this output is parsed as JSON, so only the
+            # clean stream may go into it.
+            $raw = & $Exe doctor --json 2>$null | Out-String
+            if ($raw -and $raw.Trim()) { $t.doctor_json = ($raw | ConvertFrom-Json) }
+        } catch { $t.notes += 'tela doctor --json is not available on this engine version; it will still run in the verify step' }
+    } finally { $ErrorActionPreference = $prevEap }
     return $t
 }
 
