@@ -14,7 +14,7 @@
 param([switch]$Quiet)
 
 $ErrorActionPreference = 'Stop'
-$tests = @('parse-check.ps1', 'sidecar-boot-test.ps1', 'verify-report-test.ps1', 'prompts-test.ps1', 'space-test.ps1', 'profile-test.ps1', 'fetch-test.ps1', 'stderr-test.ps1', 'uninstall-test.ps1')
+$tests = @('parse-check.ps1', 'sidecar-boot-test.ps1', 'verify-report-test.ps1', 'prompts-test.ps1', 'space-test.ps1', 'profile-test.ps1', 'files-agree-test.ps1', 'fetch-test.ps1', 'stderr-test.ps1', 'uninstall-test.ps1')
 $bad = @()
 
 foreach ($t in $tests) {

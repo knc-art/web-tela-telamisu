@@ -110,7 +110,7 @@
       "hf_repo": "Comfy-Org/MiniMax-H3", "hf_path": "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
       "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/loras",
       "pull_tier": null,
-      "note": "Folded into the boot checkpoint with --lora ...:1:fold. Eight steps instead of thirty."
+      "note": "Folded into the boot checkpoint with --lora ...:1:fold; on the 11 GB four-bit pair the launcher swaps that suffix to :1:branch instead. Same file either way, so this is one download, not two. Eight steps instead of thirty."
     },
     {
       "id": "boot.video_vae", "role": "boot", "goals": [], "profiles": [],
@@ -187,12 +187,16 @@
     {
       "id": "upscale.relayvsr", "role": "goal", "goals": ["upscale"], "profiles": [],
       "subdir": "diffusion_models", "filename": null,
+      "launcher_needs": [
+        "relayvsr_x2_lightx2v_int8_convrot.safetensors",
+        "relayvsr_flash_vae_x2_fp32.safetensors"
+      ],
       "approx_gb": 3.0, "enabled": true, "gated": false,
       "hf_repo": null, "hf_path": null,
       "url": "https://github.com/sfumato-ai/tela#native-2d3d-upscaling---upscaler--relayvsr--seedvr2",
       "pull_tier": null,
       "discover_from_engine": true,
-      "note": "The RelayVSR filenames move with engine versions, so this catalog does not guess them: with an engine present the installer reads `tela doctor --json` and the engine README section linked here. Without one, the plan says the x2 button stays grey until you add it, and points at docs/INSTALL.md."
+      "note": "The x2 button greys itself out unless BOTH files named in this entry are somewhere under the models folder: hub/telamisu-server.ps1 names them and install/selftest/files-agree-test.ps1 fails if this row and that file ever disagree. Named, not fetched - the sizes and addresses of these two have never been verified on this side, so with an engine present the installer asks `tela doctor --json` and the engine README section linked above for how to get them. Put the checkpoint in models/diffusion_models/ and the VAE in models/vae/, which is what the launcher's own error message asks for. Without an engine the plan prints both names, says the x2 button stays grey until they are in place, and points at docs/INSTALL.md."
     }
   ],
   "comfyui": {

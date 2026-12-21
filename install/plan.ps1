@@ -160,9 +160,15 @@ function New-InstallPlan {
     foreach ($f in $rows) {
         $gb = 0.0
         try { $gb = [double]$f.approx_gb } catch {}
+        # A row can name its file three ways: we fetch it (filename), the launcher names files we
+        # never fetch (launcher_needs - the x2 upscale weights), or nobody knows yet and the engine
+        # will be asked. The plan must never print a vague label where a real name is known.
+        $lbl = '(found from the engine)'
+        if ($f.filename) { $lbl = [string]$f.filename }
+        elseif (@($f.launcher_needs).Count -gt 0) { $lbl = [string](@($f.launcher_needs)[0]) }
         $row = @{
             id   = $f.id
-            label = $(if ($f.filename) { $f.filename } else { '(found from the engine)' })
+            label = $lbl
             path = $(if ($f.filename) { Join-PlainPath -Dir $ModelsDir -Sub $f.subdir -File $f.filename } else { $ModelsDir })
             route = 'direct'
             state = 'to fetch'
@@ -171,6 +177,7 @@ function New-InstallPlan {
             tier = $f.pull_tier
             gated = [bool]$f.gated
             discover = [bool]$f.discover_from_engine
+            needs = @($(if ($f.launcher_needs) { @($f.launcher_needs) } else { @() }))
         }
         if ($f.variant -and [string]$f.variant -ne $vm) {
             # two formats of the same weights, one answer: the other half of the pair is
@@ -247,8 +254,16 @@ function Show-Plan {
         if ($r.state -eq 'already here') { $colour = 'DarkGreen'; $line += '   (skip)' }
         elseif ($r.state -eq 'to fetch' -or $r.state -eq 'wrong size') { $colour = 'White'; $line += '   (' + $r.route + ')' }
         elseif ($r.state -eq 'not used') { $colour = 'DarkGray' }
-        elseif ($r.state -eq 'not fetched') { $colour = 'Yellow'; $line += '   the engine names these files, and no engine is installed yet' }
+        elseif ($r.state -eq 'not fetched') {
+            $colour = 'Yellow'
+            if (@($r.needs).Count -gt 0) { $line += '   our launcher looks for these; they arrive outside this installer - docs\INSTALL.md' }
+            else { $line += '   the engine names these files, and no engine is installed yet' }
+        }
         Write-Host $line -ForegroundColor $colour
+        for ($k = 1; $k -lt @($r.needs).Count; $k++) {
+            # one button, more than one file: name the rest instead of hiding them in a note
+            Write-Host ((' ' * 28) + 'and ' + [string]$r.needs[$k]) -ForegroundColor $colour
+        }
     }
     Write-Host ''
     Write-Fact 'total'    ($Plan.total_gb.ToString() + ' GB for everything this setup needs')
