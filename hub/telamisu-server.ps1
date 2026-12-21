@@ -142,7 +142,7 @@ if ($Port -le 0) {
 # ------------------------------------------------------------------ paths / constants
 # The number's source of truth is the VERSION file in this repo's root folder, which overrides the
 # fallback below at start-up. A release bump moves VERSION, this fallback, the `vX.Y.Z` tag and the
-# two version strings in telamisu.html — CI fails if the page <title> disagrees with VERSION.
+# two version strings in telamisu.html: CI fails if the page <title> disagrees with VERSION.
 $HubVersion = '1.0.1'
 if ($PSScriptRoot) {
     $verFile = Join-Path (Split-Path -Parent $PSScriptRoot) 'VERSION'
@@ -2195,7 +2195,7 @@ function Handle-Request {
             if ($null -ne $before -and $null -ne $after) { $freed = [int]($after - $before) }
             $comfyTxt = '0'
             if (@($comfy).Count) { $comfyTxt = (@($comfy) -join ',') }
-            Write-HubLog ('gpu/free: serve stopped=' + @($serve).Count + ' comfy killed=' + $comfyTxt + ' · ' + $note)
+            Write-HubLog ('gpu/free: serve stopped=' + @($serve).Count + ' comfy killed=' + $comfyTxt + ' - ' + $note)
             Send-Json $Ctx ([ordered]@{
                 ok             = $true
                 serve_stopped  = @($serve).Count

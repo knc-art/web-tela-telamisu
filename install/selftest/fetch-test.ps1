@@ -97,7 +97,10 @@ $want = 4096
 $gbMatch = [double]$want / 1GB
 $dest = Join-Path $root 'nested\deeper\img.safetensors'          # this folder does not exist yet
 $script:FakeBytes = $want
-$env:HF_TOKEN = 'hf_SENTINELneverprinted_0123456789'
+# The sentinel is short on purpose. A 20+ character hf_ string reads as a real token to the
+# credential scan - in GitHub CI and in install/selftest/hygiene-test.ps1 - and a test fixture that
+# looks like a secret gets the whole build flagged. What matters here is the word SENTINEL below.
+$env:HF_TOKEN = 'hf_SENTINEL'
 $ok = Start-DirectDownload -Row (Row 'img' 'The image model' $gbMatch $dest) -Catalog $cat
 $printed = (Printed-Lines) -join "`n"
 Remove-Item Env:\HF_TOKEN -ErrorAction SilentlyContinue

@@ -196,6 +196,11 @@ Multi-GPU. Any change to `tela.exe`, which is third-party under BUSL-1.1 and sta
 - CI rules by hand: no drive-letter home paths (`$env:LOCALAPPDATA`, never a literal one), no user
   profile spelled out in full, no tracked folder named `bin models output spill uploads downloads logs`,
   no binaries, nothing over 5 MB, no credential-shaped strings (a sample token stays short).
+  **`install/selftest/hygiene-test.ps1` runs this bullet locally** — it reads the patterns and the size
+  limit out of the workflow file instead of restating them, checks each one still matches a made-up
+  sample before trusting it, and then scans `git ls-files`. Its first run failed twice on the repo as it
+  stood: a test fixture whose fake token was shaped exactly like a real one, and two characters in
+  `hub/telamisu-server.ps1` that PowerShell 5.1 reads as ANSI. Both are gone; the check stays.
 - Nothing in the repo, the log or the docs ever contains this machine's paths.
 
 ## 9. Decisions taken
@@ -240,14 +245,17 @@ Most of what follows is re-runnable in under half a minute, by anybody, on a mac
 
     powershell -NoProfile -ExecutionPolicy Bypass -File install\selftest\run.ps1
 
-Ten scripts, 290 checks, that build a fake models folder, a fake `profile.txt`, a person who types
+Eleven scripts, 338 checks, that build a fake models folder, a fake `profile.txt`, a person who types
 scripted answers, a machine with drives it does not have (a SATA SSD, a spinning backup disk, a USB
 stick, a network share), a downloader that writes a file of a chosen size and a stand-in program that
 warns on stderr while doing its job perfectly, all under `%TEMP%`: no engine, no card, no download,
-nothing of yours touched. One of the ten needs no fake machine at all: it reads the weight names out of
-`install/catalog.json` and out of `hub/telamisu-server.ps1` and fails if those two lists ever stop being
-the same list. See `install/selftest/README.md` for what each covers and what it
-structurally cannot prove.
+nothing of yours touched. Two of the eleven need no fake machine at all. One reads the weight names out
+of `install/catalog.json` and out of `hub/telamisu-server.ps1` and fails if those two lists ever stop
+being the same list. The other takes §8's "CI rules by hand" bullet, reads those rules out of
+`.github/workflows/ci.yml` while it runs, and applies them to this checkout — so those rules get
+answered in one second on the machine you are already sitting at, from the same strings CI reads,
+instead of by a red cross on GitHub after a push §7 says is not happening yet. See
+`install/selftest/README.md` for what each covers and what it structurally cannot prove.
 
 Proven on one Windows 11 box (RTX 5090, 127 GB RAM, two NVMe drives, no engine installed, ffmpeg
 present through winget), with `-Yes -DryRun`:

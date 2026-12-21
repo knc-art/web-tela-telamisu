@@ -60,7 +60,7 @@ point of the list is that every item is a bug somebody could actually hit on a s
   list in `docs/BOOTSTRAP.md`.
 
 - `install/selftest/run.ps1` — the checks that need no card, no engine and no download, now part of the
-  repo instead of one person's temp folder. Ten scripts build a fake models folder, a fake
+  repo instead of one person's temp folder. Eleven scripts build a fake models folder, a fake
   `profile.txt`, a person who types scripted answers, a machine whose drives do not exist (a SATA SSD,
   a spinning backup disk, a USB stick, a network share), cards that are typed rather than measured,
   a downloader that writes a file of a chosen size and a stand-in program that warns on stderr
@@ -71,24 +71,47 @@ point of the list is that every item is a bug somebody could actually hit on a s
   download stage's decisions after a transfer ends — right size renamed into place, short file
   refused, half file kept, token kept off the screen — and what every screen says about a tool
   that talks on stderr, and which files `-Uninstall` may delete on a fake drive that also holds
-  a folder the installer never made. The tenth asks nothing of a machine and contacts nothing: it reads
-  the weight names out of `install/catalog.json` and the weight names out of `hub/telamisu-server.ps1`,
-  where the engine's command line is built, and fails if those two lists ever stop meaning the same
-  thing — the boot files, the text encoder each memory budget names, the `dit=` quant each video format
-  needs, the LoRA's suffix, the GB a pair advertises, and the two files the ×2 upscale button looks for.
+  a folder the installer never made. The tenth and eleventh ask nothing of a machine and contact nothing.
+  The tenth reads the weight names out of `install/catalog.json` and the weight names out of
+  `hub/telamisu-server.ps1`, where the engine's command line is built, and fails if those two lists ever
+  stop meaning the same thing — the boot files, the text encoder each memory budget names, the `dit=`
+  quant each video format needs, the LoRA's suffix, the GB a pair advertises, and the two files the ×2
+  upscale button looks for. The eleventh takes the rules CI checks by eye — no machine-specific path in a
+  tracked file, no binary or weight, nothing over the size limit, no credential-shaped string — reads
+  them out of `.github/workflows/ci.yml` as it runs, proves each one still matches a made-up sample, and
+  then applies them to this checkout, adding three the workflow cannot see from outside: the shipped
+  scripts and `catalog.json` stay ASCII with LF endings and no byte-order mark, every check in that
+  folder is wired into `run.ps1`, and `install.ps1` loads exactly the five modules the design names.
   CI runs them on Windows PowerShell 5.1.
   `install/selftest/README.md` says what each covers and what it structurally cannot prove.
 
 Tested by a dry run on one Windows 11 box, and by fetching one 0.56 GB file for real and deleting it
-again — and re-runnable in under half a minute with `install\selftest\run.ps1` (ten scripts, 290
+again — and re-runnable in under half a minute with `install\selftest\run.ps1` (eleven scripts, 338
 checks: 67 of them on the file names the catalog promises against the ones the launcher really hands the
-engine, 44 on which drive gets recommended and what room is left afterwards, 51 on which
+engine, 48 on the repo rules CI would otherwise only check after a push, 44 on which drive gets
+recommended and what room is left afterwards, 51 on which
 memory budgets a card gets and whether both sides of `hub/profile.txt` still name the same three, 31
 on the download stage alone, 19 on what `-Uninstall` is allowed to delete, 11 on what the screens say
 when a tool that works perfectly warns on stderr). No install has been completed by it yet and it has
 not seen a card under 24 GB. The limits are listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
 
 ### Fixed
+
+- **The check that guards the repo was the one thing in it that would have failed CI.**
+  `install/selftest/fetch-test.ps1` proves the installer keeps `HF_TOKEN` off the screen by putting a
+  sentinel in the environment and watching what gets printed. That sentinel was `hf_` followed by twenty
+  letters and digits, which is precisely the shape the workflow's credential scan rejects — so the first
+  push would have gone red on the test written to protect the repository, and nothing local could tell us
+  before then. The fixture is short now, the assertion reads the word `SENTINEL` rather than the shape of
+  a real token, and `install/selftest/hygiene-test.ps1` runs that same scan here in one second.
+
+- **Two characters in the launcher that PowerShell 5.1 cannot read.** `hub/telamisu-server.ps1` is UTF-8
+  with no byte-order mark, and Windows PowerShell opens a file like that in whatever ANSI codepage the
+  machine uses. A middle dot inside a hub log line and an em dash inside a comment therefore arrive as
+  two junk characters instead of one — and not the same two on a German or Chinese Windows as on an
+  English one. Both are plain ASCII now, and every shipped script plus `install/catalog.json` is held to
+  ASCII, LF endings, no byte-order mark and a final newline by a check, so the next paste of a curly dash
+  is caught here rather than displayed.
 
 - **The ×2 upscale button greys itself out, and the repo never said which two files it wants.** The
   launcher only enables that button when both `relayvsr_x2_lightx2v_int8_convrot.safetensors` and
