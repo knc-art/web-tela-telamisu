@@ -133,9 +133,9 @@ reason — the engine loads one `--quant dit=` for the whole session, so the two
 ```
 install.bat            double-click wrapper: powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1
 install.ps1            the flow above; thin, it only sequences the modules
-install/probe.ps1      GPU, driver, RAM, disks and speed, existing engine, existing weights, ComfyUI
+install/probe.ps1      GPU, driver, RAM, disks and speed, the drive it recommends, engine, weights, ComfyUI
 install/prompts.ps1    yes/no, pick-one, pick-many helpers with byte costs and plain-English blurbs
-install/plan.ps1       machine + goal -> file set + profile + budgets (the two tables in §4)
+install/plan.ps1       machine + goal -> file set + profile + budgets + where spill goes (the tables in §4)
 install/fetch.ps1      curl.exe -C - resume, size check against the catalog, skip-if-present, retry
 install/verify.ps1     tela doctor, /healthz, engine port probe, free space, final plain-English summary
 install/catalog.json   pinned fallback manifest: filenames, sizes, tiers, which profile needs what
@@ -211,10 +211,13 @@ settled and the design has no open questions left in it.
   `winget` has are commands we execute, not commands we paste at you and hope. The full command line
   is printed first and waits for `y`, the same line goes to the log, and nothing is piped into a
   shell without saying which URL it came from. Declining prints the line and continues the rest.
-- **The models folder is always a question.** The default is the biggest *fast* disk with 120 GB or
-  more free, which is often not `C:`. A spinning disk gets an explicit warning because the spill
-  files make it the bottleneck. Spill goes on the same drive as the models, so a slow choice is at
-  least consistent, and the choice is written down once instead of being re-derived every run.
+- **The models folder is always a question.** One function picks its default: the biggest *fast* disk
+  with 120 GB or more free, which is often not `C:`; failing that, the fastest disk that still has
+  room for the weights, with the shortfall named out loud; failing that, the biggest fixed disk,
+  warned about because the spill files make a spinning disk the bottleneck. Nothing is ever refused
+  for being slow or tight — the installer recommends, warns, and then does what the person answered.
+  Spill goes on the same drive as the models, one test byte is written into the chosen folder before
+  anything downloads, and the choice is written down once instead of being re-derived every run.
 - **Fixes first, installer second,** in this repository, as separate commits (§6). The installer sits
   on top of code that already tells the truth about missing files.
 - **ComfyUI is detect-only.** Two still-image buttons want it. The installer finds it if it is there,
@@ -236,11 +239,12 @@ Most of what follows is re-runnable in under half a minute, by anybody, on a mac
 
     powershell -NoProfile -ExecutionPolicy Bypass -File install\selftest\run.ps1
 
-Seven scripts, 128 checks, that build a fake models folder, a fake `profile.txt`, a person who types
-scripted answers, a downloader that writes a file of a chosen size and a stand-in program that warns on
-stderr while doing its job perfectly, all under `%TEMP%`: no engine, no card, no download, nothing of
-yours touched. See `install/selftest/README.md` for what each covers and what it structurally cannot
-prove.
+Eight scripts, 172 checks, that build a fake models folder, a fake `profile.txt`, a person who types
+scripted answers, a machine with drives it does not have (a SATA SSD, a spinning backup disk, a USB
+stick, a network share), a downloader that writes a file of a chosen size and a stand-in program that
+warns on stderr while doing its job perfectly, all under `%TEMP%`: no engine, no card, no download,
+nothing of yours touched. See `install/selftest/README.md` for what each covers and what it
+structurally cannot prove.
 
 Proven on one Windows 11 box (RTX 5090, 127 GB RAM, two NVMe drives, no engine installed, ffmpeg
 present through winget), with `-Yes -DryRun`:
@@ -249,19 +253,23 @@ present through winget), with `-Yes -DryRun`:
 - the card is read from `nvidia-smi`, the profile chosen from the measured VRAM and RAM, and
   `-Profile small` on that same box produces the int4 text encoder instead of the int8 one;
 - the file list follows the ticked goals (4 boot files, the 25.3 GB text encoder, the 19.5 GB Ref2VA
-  when *video* is ticked, nothing for stills when they are not), and the drive line says what will be
-  free afterwards; files that are disabled, or that only the engine can name, are left out of the
-  total instead of inflating it;
+  when *video* is ticked, nothing for stills when they are not), and the plan's drive line names the
+  drive and says what will be free afterwards — the download plus a 20 GB spill reserve subtracted,
+  with a warning when the result falls under the catalog's 10 GB headroom; files that are disabled, or
+  that only the engine can name, are left out of the total instead of inflating it;
 - the video-model question offers both pairs, ticks the one the catalog recommends for the measured
   card, and the plan then carries the other half of each pair as `not used` rows so the choice is
   visible: this box (31.8 GB card) defaults to the int8 pair — 69.3 GB for *video*, 78.3 GB with every
   goal; `-Profile small` defaults to the four-bit pair — 40.6 GB and 61.2 GB; `-VideoModel heavy`
   on top of `-Profile small` swaps the file rows and prints the out-of-memory warning; a name that is
   not `light` or `heavy` is met with a plain-English complaint and the recommended default;
-- the drive question lists every fixed drive with its free space and the drive type, ticks the biggest
-  fast one, and asks which one the model files should live on; on a single-drive box it degrades to the
-  folder question. A drive with less than the catalog minimum free gets the warning and a yes/no, and
-  taking it anyway is allowed — the installer warns about a spinning or USB drive and moves on.
+- the drive question lists every fixed drive with its free space and the drive type, ticks the one the
+  default function picked, says in one line why that one was picked, and asks which drive the model
+  files should live on; on a single-drive box it degrades to the folder question. A drive with less
+  than the catalog minimum free gets the warning and a yes/no, and taking it anyway is allowed — the
+  installer warns about a spinning or USB drive and moves on. A folder typed by hand has its drive
+  measured again (or the screen says it could not be), one test byte is written into it before any
+  download is planned, and a path nobody can measure is reported as unknown rather than as free.
 - the engine's installer line is printed and **not** run under `-DryRun`; declining a consented
   command prints the line and keeps going;
 - which video model actually boots was tested against real files on disk, not against a running engine:
@@ -309,6 +317,17 @@ present through winget), with `-Yes -DryRun`:
   checks, and a typed `y` removes the two files this installer wrote, keeps its own log as the
   record, and leaves every folder standing — including one that could not be deleted, which is
   reported as still there rather than written in the log as gone;
+- which drive gets recommended, and what the plan says about the room left afterwards, were run
+  against drives this box does not have — 44 checks: a SATA SSD wins over a bigger spinning disk, a
+  nearly full NVMe is still offered over a roomy hard drive with the shortfall named instead of a
+  refusal, a USB stick is never the suggestion while an internal drive exists, a machine reporting no
+  drives at all still gets a folder and says why, and the space behind a folder nobody probed is
+  measured live or admitted as unknown — a network share, and a typed path with no drive letter in it.
+  Two crashes came out of writing it: `Join-Path` refuses to name a folder on a drive it cannot see,
+  and `Split-Path -Qualifier` throws on a path with no drive letter, so anybody typing `my\models` at
+  the question would have stopped the installer with a red error where it should have asked again. Plan
+  paths are built as text now, and a folder with no drive letter keeps its spill folder beside it and
+  says so;
 - a `-DryRun` run leaves no folder behind — the models folder it offered to create was not created —
   and writes one file, its own `install-log.txt`, which git ignores;
 - one real file has been fetched by the installer's own fetch code: the 0.56 GB audio VAE,

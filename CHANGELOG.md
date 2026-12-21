@@ -35,11 +35,16 @@ point of the list is that every item is a bug somebody could actually hit on a s
   it.
 - The installer writes the machine's profile to `hub/profile.txt`, so the launcher starts with budgets
   that fit this PC instead of the default.
-- **You pick the drive.** Every fixed drive is listed with its free space and what kind of disk it is,
-  the biggest fast one is pre-ticked, an SSD is recommended, and a drive with little room or one
-  that
-  spins gets a plain warning and then does what you chose anyway. The spill folder goes on the same
-  drive as the weights, because splitting them across a slow link is slower, not safer.
+- **You pick the drive.** One function picks the default it offers: the biggest fast disk with 120 GB
+  or more free, failing that the fastest disk that still has room for the weights with the shortfall
+  named out loud, failing that the biggest fixed disk with a warning about spinning disks — and the
+  screen prints that reason in one line. A drive with little room, or one that spins, gets a plain
+  warning and then does what you chose anyway; nothing is refused for being slow or tight. A folder you
+  type is measured again on its own drive (or the screen says it could not be), and one test byte is
+  written into it before any download is planned, so a read-only or full path fails there rather than
+  four hundred gigabytes in. The plan then names the drive and says what will be free afterwards, with
+  the download and a 20 GB spill reserve subtracted. The spill folder goes on the same drive as the
+  weights, because splitting them across a slow link is slower, not safer.
 - **You pick the video model.** The 11 GB four-bit pair (`dit=w4a8`, ~34–43% less VRAM) is recommended
   and pre-ticked on a card under 16 GB; the 19.5 GB int8 pair the engine's benchmarks were taken
   with is
@@ -55,26 +60,39 @@ point of the list is that every item is a bug somebody could actually hit on a s
   list in `docs/BOOTSTRAP.md`.
 
 - `install/selftest/run.ps1` — the checks that need no card, no engine and no download, now part of the
-  repo instead of one person's temp folder. Seven scripts build a fake models folder, a fake
-  `profile.txt`, a person who types scripted answers, a downloader that writes a file of a chosen
+  repo instead of one person's temp folder. Eight scripts build a fake models folder, a fake
+  `profile.txt`, a person who types scripted answers, a machine whose drives do not exist (a SATA SSD,
+  a spinning backup disk, a USB stick, a network share), a downloader that writes a file of a chosen
   size
   and a stand-in program that warns on stderr while succeeding, all under `%TEMP%`, and cover which
   video model boots, what `-Verify` reports for each combination of files and profile lines, every
-  question the installer asks, the download stage's decisions after a transfer ends — right size
-  renamed into place, short file refused, half file kept, token kept off the screen — and what
+  question the installer asks, which drive it recommends and how much room is left on it after the
+  download, the download stage's decisions after a transfer ends — right size renamed into place,
+  short file refused, half file kept, token kept off the screen — and what
   every screen says about a tool that talks on stderr, and which files `-Uninstall` may
   delete on a fake drive that also holds a folder the installer never made. CI runs them on Windows
   PowerShell 5.1.
   `install/selftest/README.md` says what each covers and what it structurally cannot prove.
 
 Tested by a dry run on one Windows 11 box, and by fetching one 0.56 GB file for real and deleting it
-again — and re-runnable in under half a minute with `install\selftest\run.ps1` (seven scripts, 128 checks:
-31 of them on the download stage alone, 19 on what `-Uninstall` is allowed to delete, 11 on what
+again — and re-runnable in under half a minute with `install\selftest\run.ps1` (eight scripts, 172 checks:
+44 of them on which drive gets recommended and what room is left afterwards, 31 on the download stage
+alone, 19 on what `-Uninstall` is allowed to delete, 11 on what
 the screens say when a tool that works perfectly warns on stderr). No install has
 been completed by it yet and it has not seen a card under 24 GB. The limits are listed in
 [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
 
 ### Fixed
+
+- **Typing a folder with no drive letter stopped the installer with a red error.** Building the plan
+  asked `Split-Path -Qualifier` for the drive part of the models path, and that cmdlet throws instead
+  of answering when the path has none — so `my\models`, typed at the question as one would in a
+  terminal, ended
+  the run over a message nobody can act on. The same class of failure sat in the drive recommendation,
+  where `Join-Path` refuses to name a folder on a drive it cannot see. Both paths are built as plain
+  text now: a driveless path keeps its spill folder beside it and the plan says so, a network share is
+  named as one rather than reported as a drive with no room, and a drive nobody can measure is reported
+  as unknown instead of as `0 GB free`.
 
 - **`-Uninstall` offered to delete a folder this installer never made.** The spill folder is
   made by the engine, not by us — nothing in this installer creates it — yet `-Uninstall`
