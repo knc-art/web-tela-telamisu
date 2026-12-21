@@ -32,8 +32,9 @@ point of the list is that every item is a bug somebody could actually hit on a s
 - The installer writes the machine's profile to `hub/profile.txt`, so the launcher starts with budgets
   that fit this PC instead of the default.
 
-Tested by a dry run on one Windows 11 box; no weight has been downloaded by it yet and it has not seen
-a 6–10 GB card. The limits are listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
+Tested by a dry run on one Windows 11 box, and by fetching one 0.56 GB file for real and deleting it
+again. No install has been completed by it yet and it has not seen a card under 24 GB. The limits are
+listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
 
 ### Fixed
 

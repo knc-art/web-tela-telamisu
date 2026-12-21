@@ -94,6 +94,12 @@ NVIDIA GeForce RTX 4090, 24564 MiB, 566.14
 * **Under 8 GB VRAM** — it will still work, slowly, by spilling to disk. Expect many minutes for a
   short clip. If you have an integrated GPU (Intel/AMD graphics only, no NVIDIA card) this will not
   run at all; the engine needs CUDA.
+* **8–12 GB VRAM** — an RTX 3060 12 GB is the common one here. This works, on the `lite` budget: the
+  13.7 GB four-bit text encoder instead of the 25 GB one, and the same 19.5 GB video model, which is
+  bigger than the card, so the engine spills the overflow to disk and it runs slower than the machines
+  above. Plan on ~58 GB free for video alone, ~78 GB if you also want stills, and 32 GB of system RAM
+  is comfortable where 16 GB is tight. Nobody has timed this on a real 12 GB card yet, so those are
+  budgets, not promises.
 * **GTX 16 / GTX 10 series** — not supported by the prebuilt engine. RTX only.
 * **AMD Radeon** — not supported. CUDA only.
 

@@ -238,6 +238,11 @@ present through winget), with `-Yes -DryRun`:
   this installer wrote and deletes nothing without a typed `y`;
 - a `-DryRun` run leaves no folder behind — the models folder it offered to create was not created —
   and writes one file, its own `install-log.txt`, which git ignores;
+- one real file has been fetched by the installer's own fetch code: the 0.56 GB audio VAE,
+  605,254,808 bytes in 7 s, into a throwaway folder outside the repo. The `.part` file was renamed
+  cleanly, nothing was left behind, the size landed 0.66 % off the catalog figure (inside the 3 %
+  tolerance), and the inventory scan then looked at that folder and reported the file as present with
+  no size complaint. That is the only weight byte this installer has ever moved;
 - all six scripts parse under PowerShell 5.1, `catalog.json` parses as JSON, and the CI path and
   credential patterns find nothing in any of them;
 - the sizes and addresses in `catalog.json` were read from Hugging Face on 2026-12-20 by asking each
@@ -248,10 +253,14 @@ present through winget), with `-Yes -DryRun`:
 
 Not proven, and claimed nowhere:
 
-- **no weight has ever been downloaded by this installer**, and no video has been rendered by it;
+- **no install has ever been completed by this installer**: one small file was fetched into a temp
+  folder and deleted, no full set has been downloaded, and no video has been rendered by it;
 - the tier names and `doctor --json` fields scraped from the engine come from its README, never
   executed here, which is exactly why `catalog.json` is the fallback and the scrape is best-effort;
-- nothing has run on a 6–10 GB card, so `small` is arithmetic from the docs, not a measurement;
+- nothing has run on any card under 24 GB. The first real target named is a 12 GB RTX 3060 with 32 GB
+  of system RAM: the installer would read 12 GB, clear the `lite` floor of 11 GB, pick `lite`, and ask
+  that drive for roughly 58 GB free for video alone or 78 GB with stills ticked — that arithmetic is
+  sound, the card has simply never been measured;
 - the int4 DiT (`ref2va.int4`) is listed and disabled: the launcher passes `--quant dit=int8`
   hard-coded, so pointing at an int4 DiT would lie about what is loaded. The same repository also
   carries an int4 copy of the boot checkpoint, 11 GB against 19.5, which is the first thing worth
