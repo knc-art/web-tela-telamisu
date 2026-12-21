@@ -16,16 +16,19 @@ rem    FFMPEG_HOME   folder holding ffmpeg.exe and ffprobe.exe, or keep them on 
 rem
 rem  Two one-line files can carry machine choices instead of environment variables:
 rem    tela-home.txt   (repo root) - which folder holds bin\tela.exe
-rem    profile.txt     (this folder) - dedicated | lite | small
+rem    profile.txt     (this folder) - line 1: dedicated | lite | small
+rem                                    line 2: which video model to boot, w4a8 | int8
 rem ---------------------------------------------------------------------------
 
 set "HERE=%~dp0"
 if "%HUB_PORT%"=="" set "HUB_PORT=8796"
 
-rem Which memory profile the page starts with. Order: HUB_PROFILE if you set it, then the one
-rem word in hub\profile.txt (the bootstrap installer writes it after measuring this PC's GPU and
-rem RAM), then dedicated. The sidecar applies the same order, so launcher and page always agree.
-if not defined HUB_PROFILE if exist "%HERE%profile.txt" for /f "usebackq tokens=1" %%p in ("%HERE%profile.txt") do set "HUB_PROFILE=%%p"
+rem Which memory profile the page starts with. Order: HUB_PROFILE if you set it, then the first
+rem line of hub\profile.txt (the bootstrap installer writes it after measuring this PC's GPU and
+rem RAM), then dedicated. The second line of that file names the video model, which the sidecar
+rem reads itself - it is not an environment variable, so this loop deliberately stops at line one.
+rem The sidecar applies the same order, so launcher and page always agree.
+if not defined HUB_PROFILE if exist "%HERE%profile.txt" for /f "usebackq tokens=1" %%p in ("%HERE%profile.txt") do if not "%%p"=="" if not defined HUB_PROFILE set "HUB_PROFILE=%%p"
 if "%HUB_PROFILE%"=="" set "HUB_PROFILE=dedicated"
 
 rem --- where is the engine? --------------------------------------------------

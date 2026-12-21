@@ -105,11 +105,22 @@ $script:ProfileNames = @('dedicated', 'lite', 'small')
 # hub\profile.txt (written once by the bootstrap installer from what it measured on this PC),
 # then 'dedicated'. An unrecognised name falls back quietly: the page always shows the profile
 # actually in force, and a typo in an environment variable must never block a start.
+#
+# profile.txt may carry a SECOND line naming which DiT format to boot - 'w4a8' (the 11 GB
+# four-bit files) or 'int8' (the 19.5 GB ones) - because the installer asked the user which
+# video model they wanted and this is where that answer survives. 'auto' or no second line
+# means: decide from the card and from what is actually on disk.
+$script:DitHint = 'auto'
 if ([string]::IsNullOrWhiteSpace($DefaultProfile)) { $DefaultProfile = [string]$env:HUB_PROFILE }
 if ([string]::IsNullOrWhiteSpace($DefaultProfile) -and $PSScriptRoot) {
     $profileFile = Join-Path $PSScriptRoot 'profile.txt'
     if (Test-Path -LiteralPath $profileFile) {
-        try { $DefaultProfile = (Get-Content -LiteralPath $profileFile -Raw -ErrorAction Stop).Trim() } catch { $DefaultProfile = '' }
+        try {
+            $plines = @(((Get-Content -LiteralPath $profileFile -Raw -ErrorAction Stop) -split "`r?`n") |
+                        ForEach-Object { $_.Trim() } | Where-Object { $_ })
+            if ($plines.Count -gt 0) { $DefaultProfile = $plines[0] }
+            if ($plines.Count -gt 1 -and @('w4a8', 'int8') -contains $plines[1].ToLower()) { $script:DitHint = $plines[1].ToLower() }
+        } catch { $DefaultProfile = '' }
     }
 }
 if ($script:ProfileNames -notcontains $DefaultProfile) { $DefaultProfile = 'dedicated' }
@@ -218,6 +229,7 @@ $HaveFfprobe = Test-Path -LiteralPath $FfprobeExe
 
 $EnginePort = 8765
 $EngineCheckpoint = 'minimax_h3_fl2va_pruned_int8_convrot.safetensors'
+$EngineCheckpointInt4 = 'minimax-h3-fl2va-int4.safetensors'   # 11 GB W4A8 twin: same modes, half the memory
 $EngineLora       = 'minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors:1:fold'
 $EngineKnots      = '1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0'
 
@@ -1558,6 +1570,49 @@ function Wait-GpuRelease {
     return 'cap reached at ' + $last + ' MB free (baseline ' + $BaselineMb + ') after ' + $waited + ' ms'
 }
 
+function Test-ModelPresent {
+    # tela resolves bare filenames by searching the models root, so that is how we look for them too.
+    param([string]$Name)
+    if (-not $Name) { return $false }
+    try {
+        return $null -ne (Get-ChildItem -LiteralPath $ModelsDir -Recurse -File -Filter $Name -ErrorAction SilentlyContinue | Select-Object -First 1)
+    } catch { return $false }
+}
+
+function Get-EngineDitChoice {
+    <# One DiT format per serve session: --checkpoint names the file and --quant dit= has to agree
+       with it. The int8 checkpoint is 19.5 GB and simply does not fit under 12 GB of VRAM, so the
+       installer asks which video model the person wants and writes that answer as the second line
+       of hub\profile.txt. Order of precedence: that answer, then the card (the two small profiles
+       prefer four-bit), then what is actually on disk - and int8 is always the fallback, because
+       that is the file every version of this project has booted from. #>
+    param([string]$ProfileName)
+    $default = @{
+        checkpoint = $EngineCheckpoint
+        quant      = 'dit=int8'
+        lora       = $EngineLora
+        why        = 'the 19.5 GB int8 checkpoint'
+    }
+    $want = [string]$script:DitHint
+    if ($want -notin @('w4a8', 'int8')) {
+        $want = $(if ($ProfileName -in @('small', 'lite')) { 'w4a8' } else { 'int8' })
+        $default.why = 'the 19.5 GB int8 checkpoint, the default for this setup'
+    } elseif ($want -eq 'int8') {
+        $default.why = 'the 19.5 GB int8 checkpoint, because hub\profile.txt asks for it'
+    }
+    if ($want -ne 'w4a8') { return $default }
+    if (-not (Test-ModelPresent -Name $EngineCheckpointInt4)) {
+        $default.why = 'the 19.5 GB int8 checkpoint, because the 11 GB 4-bit one is not in the models folder'
+        return $default
+    }
+    return @{
+        checkpoint = $EngineCheckpointInt4
+        quant      = 'dit=w4a8'
+        lora       = ($EngineLora -replace ':fold$', ':branch')
+        why        = ("the 11 GB 4-bit checkpoint, for a small card (profile '{0}')" -f $ProfileName)
+    }
+}
+
 function Get-EngineBootIssues {
     # Before starting anything, check that the files this profile is about to be launched with are
     # really on disk. Blocking = we hand that exact name to tela.exe, so a missing one is a boot
@@ -1569,10 +1624,14 @@ function Get-EngineBootIssues {
     $p = $Profiles[$ProfileName]
     if ($null -eq $p) { return @{ missing = @("unknown profile '$ProfileName'"); warnings = $warnings } }
     $named = @(
-        @{ what = 'the engine checkpoint'; file = $EngineCheckpoint },
+        @{ what = 'the engine checkpoint'; file = (Get-EngineDitChoice -ProfileName $ProfileName).checkpoint },
         @{ what = 'the 8-step LoRA';       file = (($EngineLora -split ':')[0]) },
         @{ what = ("the text encoder the '{0}' profile names" -f $ProfileName); file = $p.te }
     )
+    if ($ProfileName -in @('small', 'lite') -and $script:DitHint -ne 'int8' -and -not (Test-ModelPresent -Name $EngineCheckpointInt4)) {
+        $warnings += ('the 11 GB 4-bit checkpoint (' + $EngineCheckpointInt4 + ') is not installed: this card ' +
+                      'will run the 19.5 GB one, which is bigger than its memory and spills hard')
+    }
     foreach ($n in $named) {
         $found = $false
         try { $found = $null -ne (Get-ChildItem -LiteralPath $ModelsDir -Recurse -File -Filter $n.file -ErrorAction SilentlyContinue | Select-Object -First 1) } catch { }
@@ -1615,13 +1674,16 @@ function Start-EngineProcess {
     $script:LogSig = @{}
     $script:LogNext = 0
 
+    $dit = Get-EngineDitChoice -ProfileName $ProfileName
+    Write-HubLog ('engine DiT: ' + $dit.checkpoint + ' ' + $dit.quant + ' - ' + $dit.why)
+
     $argList = @(
         'serve',
         '--models', $ModelsDir,
-        '--checkpoint', $EngineCheckpoint,
+        '--checkpoint', $dit.checkpoint,
         '--text-encoder', $p.te,
-        '--lora', $EngineLora,
-        '--quant', 'dit=int8',
+        '--lora', $dit.lora,
+        '--quant', $dit.quant,
         '--quant', 'vae-video-dec=int8',
         '--spark', 'off',
         '--vram-budget', $p.vram,

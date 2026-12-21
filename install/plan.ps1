@@ -44,12 +44,14 @@ function New-InstallPlan {
     <# Returns:
          files    ordered rows @{ id label path route state gb note }
          pull     tiers to hand to `tela pull`
+         pull_quant  the --quant dit=/text= pair that matches the video model chosen
+         video_model/video_label/video_warning  the light(11 GB)/heavy(19.5 GB) answer
          direct   rows to download straight from Hugging Face
          total_gb present_gb fetch_gb
          profile  name + budgets + why
          spill    folder on the same drive as the models folder #>
     param($Machine, $Catalog, [array]$Goals, [string]$ProfileName, [string]$ModelsDir,
-          [hashtable]$EngineTruth = $null, [switch]$ShowInt4)
+          [hashtable]$EngineTruth = $null, [string]$VideoModel = '')
 
     if (-not $EngineTruth) { $EngineTruth = @{ tiers = @(); notes = @() } }
     $p = @{
@@ -61,6 +63,22 @@ function New-InstallPlan {
         budgets = $Catalog.profiles.($ProfileName)
     }
     if ($p.spill -eq $ModelsDir) { $p.spill = (Join-Path $ModelsDir '..\spill') }
+
+    # Which video model to take: the caller's answer, or the catalog's pick for this profile. One
+    # answer covers TWO files - the boot checkpoint and the video checkpoint have to be the same
+    # format, because the engine loads one --quant dit= for the whole session.
+    $vm = ([string]$VideoModel).Trim().ToLower()
+    $vmOpt = $null
+    foreach ($o in @($Catalog.video_model.options)) { if ($o.id -eq $vm) { $vmOpt = $o } }
+    if (-not $vmOpt) {
+        $vm = [string]$Catalog.video_model.default_for.($ProfileName)
+        foreach ($o in @($Catalog.video_model.options)) { if ($o.id -eq $vm) { $vmOpt = $o } }
+    }
+    if (-not $vmOpt) { $vm = 'heavy'; $p.notes += 'the catalog has no video_model block, so the int8 pair was planned' }
+    $p.video_model   = $vm
+    $p.video_label   = $(if ($vmOpt) { [string]$vmOpt.label } else { $vm })
+    $p.video_warning = $(if ($vmOpt) { [string]$vmOpt.warning } else { '' })
+    $p.pull_quant    = @($(if ($vmOpt) { @($vmOpt.pull_quant) } else { @() }))
 
     $want = @{}
     foreach ($g in @($Goals)) { $want[$g.id] = $true }
@@ -84,11 +102,8 @@ function New-InstallPlan {
             if ($f) { $rows += $f } else { $p.notes += ('goal ' + $cg.id + ' names a file the catalog does not have: ' + $fid) }
         }
     }
-    # 4. the int4 DiT: shown as the option it would take, never fetched
-    if ($ShowInt4) {
-        $i4 = Get-CatalogFile -Catalog $Catalog -Id 'ref2va.int4'
-        if ($i4) { $rows += $i4 }
-    }
+    # 4. nothing else: the two video formats sit in the catalog as variant rows and the
+    #    answer picked above decides which of each pair is planned.
 
     $inv = $Machine.inventory
     foreach ($f in $rows) {
@@ -105,6 +120,14 @@ function New-InstallPlan {
             tier = $f.pull_tier
             gated = [bool]$f.gated
             discover = [bool]$f.discover_from_engine
+        }
+        if ($f.variant -and [string]$f.variant -ne $vm) {
+            # two formats of the same weights, one answer: the other half of the pair is
+            # listed so the plan shows what was NOT taken and why.
+            $row.route = 'none'; $row.state = 'not used'; $row.gb = 0
+            $row.note = 'not this time - you chose the ' + $vm + ' video model'
+            $p.files += $row
+            continue
         }
         $known = @($EngineTruth.tiers)
         if ($row.discover) {
@@ -163,6 +186,8 @@ function Show-Plan {
     Write-Fact 'weights go'  $Plan.models_dir
     Write-Fact 'spill goes'  $Plan.spill
     Write-Fact 'you want'    ((@($Goals | ForEach-Object { $_.id }) -join ', '))
+    Write-Fact 'video model' ($Plan.video_label + $(if (@($Goals | ForEach-Object { $_.id }) -notcontains 'video') { '   (only matters once video is ticked)' } else { '' }))
+    if ($Plan.video_model -eq 'heavy' -and [double]$Machine.vram_gb -lt 16 -and $Plan.video_warning) { Write-Warn $Plan.video_warning }
     Write-Host ''
     Write-Host '    Files:' -ForegroundColor White
     foreach ($r in $Plan.files) {
@@ -177,7 +202,9 @@ function Show-Plan {
     Write-Host ''
     Write-Fact 'total'    ($Plan.total_gb.ToString() + ' GB for everything this setup needs')
     Write-Fact 'already'  ($Plan.present_gb.ToString() + ' GB of that is on this machine already')
-    Write-Fact 'to get'   ($Plan.fetch_gb.ToString() + ' GB' + $(if ($Plan.pull.Count -gt 0) { '  (of which the engine pulls: ' + (@($Plan.pull) -join ', ') + ')' } else { '' })) 'Cyan'
+    $qTxt = ''
+    if (@($Plan.pull_quant).Count -gt 0) { $qTxt = '  with ' + ((@($Plan.pull_quant) | ForEach-Object { '--quant ' + $_ }) -join ' ') }
+    Write-Fact 'to get'   ($Plan.fetch_gb.ToString() + ' GB' + $(if ($Plan.pull.Count -gt 0) { '  (of which the engine pulls: ' + (@($Plan.pull) -join ', ') + $qTxt + ')' } else { '' })) 'Cyan'
     foreach ($n in $Plan.notes) { Write-Warn $n }
     $free = 0.0
     foreach ($d in $Machine.disks) { if ($d.root -eq (Split-Path -Qualifier $Plan.models_dir) + '\') { $free = $d.free_gb } }

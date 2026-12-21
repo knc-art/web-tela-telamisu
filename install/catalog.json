@@ -6,7 +6,8 @@
     "approx_gb values were read from Hugging Face itself on 2026-12-20 by asking each URL for one byte and reading the length back. They are sizes, not checksums: nothing here can tell you a file is intact, only whether it is the right length.",
     "No file in this list is hosted, mirrored or proxied by this repository. Every url is the vendor's own page or Hugging Face, fetched by your machine, at your request.",
     "Where a tier exists in `tela pull`, the installer prefers that route because the engine verifies its own checksums. The direct links are only for files no pull tier covers.",
-    "A licence-gated repository needs your own free Hugging Face account and login. The installer uses HF_TOKEN from your environment for the current session and never writes it to a file."
+    "A licence-gated repository needs your own free Hugging Face account and login. The installer uses HF_TOKEN from your environment for the current session and never writes it to a file.",
+    "The four-bit option is the engine's own, not our invention: its CLI docs list dit=w4a8 as a quant, list `tela pull ref2va --quant dit=w4a8 --quant text=w4a8` as a recipe, and both 11.0 GB files answer on Hugging Face. What has NOT been done here is a finished render on a small card with those files - see docs\\BOOTSTRAP.md."
   ],
   "size_tolerance": 0.03,
   "engine": {
@@ -26,7 +27,10 @@
   "disk": {
     "recommended_free_gb": 120,
     "minimum_free_gb": 70,
-    "why": "the weights, the engine's spill files and your finished videos all want the same fast drive"
+    "why": "the weights, the engine's spill files and your finished videos all want the same fast drive",
+    "space_note": "video on its own is about 34 GB with the 11 GB four-bit models or about 58 GB with the 19.5 GB ones; stills add about 21 GB. Spill files and finished videos want room on the same drive.",
+    "ssd_note": "an SSD or NVMe is strongly preferred - the engine streams weights off this drive during every render, so a spinning disk makes every video slower even when it is half empty.",
+    "drive_question": "Which drive should it live on?"
   },
   "profiles": {
     "dedicated": {
@@ -49,21 +53,53 @@
     }
   },
   "profile_floor_vram_gb": 6,
+  "video_model": {
+    "question": "Which video model? Both do the same jobs - photo-to-video and text-to-video - at different sizes.",
+    "note": "The boot checkpoint and the video model have to be the same format, because the engine loads one --quant dit= for the whole session. So this is one choice covering two files, and the launcher picks the matching flag itself: dit=w4a8 for the four-bit pair, dit=int8 for the int8 pair.",
+    "default_for": { "small": "light", "lite": "light", "dedicated": "heavy" },
+    "options": [
+      {
+        "id": "light",
+        "label": "The 11 GB four-bit pair (recommended for a card under 16 GB)",
+        "detail": "minimax-h3-fl2va-int4 + minimax-h3-ref2va-int4: 22.0 GB instead of 39.1, and the engine's own numbers say 34-43% less VRAM. Some fine detail in fast motion is softer.",
+        "gb": 22.0,
+        "pull_quant": ["dit=w4a8", "text=w4a8"],
+        "warning": ""
+      },
+      {
+        "id": "heavy",
+        "label": "The 19.5 GB int8 pair (the reference files)",
+        "detail": "minimax_h3_fl2va_pruned_int8_convrot + minimax_h3_ref2va_pruned_int8_convrot: 39.1 GB, the quality the engine's benchmarks were taken with.",
+        "gb": 39.1,
+        "pull_quant": ["dit=int8", "text=int8"],
+        "warning": "each file is 19.5 GB and the engine keeps that model resident while it renders. On a card under 16 GB it spills hard and a render can fail with out of memory. If you take this and it fails, run install.bat again and take the 11 GB pair: everything else you already downloaded stays put."
+      }
+    ]
+  },
   "goals": [
-    { "id": "video", "label": "Video from a photo, or from text alone", "detail": "Ref2VA and T2VA - the main thing people want", "adds": ["ref2va.int8"], "gb": 19.5, "default_on": true },
+    { "id": "video", "label": "Video from a photo, or from text alone", "detail": "Ref2VA and T2VA - the main thing people want", "adds": ["ref2va.int8", "ref2va.int4"], "gb": 19.5, "default_on": true },
     { "id": "firstframe", "label": "First-frame and last-frame video (FL2VA)", "detail": "already needed to boot, so it costs nothing extra", "adds": [], "gb": 0, "default_on": true },
     { "id": "stills", "label": "Still images (H3-Image)", "detail": "needs 20.6 GB more, and ComfyUI for two of its buttons", "adds": ["image.int8", "image.vae"], "gb": 20.6, "default_on": false },
     { "id": "upscale", "label": "The x2 upscale button in History", "detail": "RelayVSR checkpoints, a few GB; the page greys the button out without them", "adds": ["upscale.relayvsr"], "gb": 3.0, "default_on": false }
   ],
   "files": [
     {
-      "id": "boot.fl2va_dit", "role": "boot", "goals": [], "profiles": [],
+      "id": "boot.fl2va_dit", "role": "boot", "goals": [], "profiles": [], "variant": "heavy",
       "subdir": "diffusion_models", "filename": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
       "approx_gb": 19.5, "enabled": true, "gated": false,
       "hf_repo": "Comfy-Org/MiniMax-H3", "hf_path": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
       "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/diffusion_models",
       "pull_tier": null,
-      "note": "The engine boots from THIS file whatever mode you press, because the launcher starts serve with --checkpoint set to it. Not an optional extra."
+      "note": "The engine boots from THIS file whatever mode you press, because the launcher starts serve with --checkpoint set to it. Not an optional extra. Skipped when you take the 11 GB four-bit pair, which boots the entry below instead."
+    },
+    {
+      "id": "boot.fl2va_dit_int4", "role": "boot", "goals": [], "profiles": [], "variant": "light",
+      "subdir": "diffusion_models", "filename": "minimax-h3-fl2va-int4.safetensors",
+      "approx_gb": 10.97, "enabled": true, "gated": false,
+      "hf_repo": "sfumato-ai/MiniMax-H3-INT4", "hf_path": "dit/minimax-h3-fl2va-int4.safetensors",
+      "url": "https://huggingface.co/sfumato-ai/MiniMax-H3-INT4/tree/main/dit",
+      "pull_tier": null,
+      "note": "The same boot model in four bits. On the lite and small profiles the launcher boots THIS and passes --quant dit=w4a8, so a 12 GB card has a chance of holding it."
     },
     {
       "id": "boot.fl2v_lora", "role": "boot", "goals": [], "profiles": [],
@@ -111,22 +147,22 @@
       "note": "11.6 GB lighter than int8 and quicker at reading your prompt. The lite and small profiles name THIS file - the guide used to never mention it."
     },
     {
-      "id": "ref2va.int8", "role": "goal", "goals": ["video"], "profiles": [],
+      "id": "ref2va.int8", "role": "goal", "goals": ["video"], "profiles": [], "variant": "heavy",
       "subdir": "diffusion_models", "filename": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
       "approx_gb": 19.53, "enabled": true, "gated": false,
       "hf_repo": "Comfy-Org/MiniMax-H3", "hf_path": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
       "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/diffusion_models",
       "pull_tier": "ref2va",
-      "note": "The model behind photo-to-video and text-to-video. `tela pull ref2va --yes` fetches it with checksums, and --gpu auto picks the pack for your card."
+      "note": "The model behind photo-to-video and text-to-video at full int8 weight. `tela pull ref2va --yes --quant dit=int8 --quant text=int8` fetches it with checksums. On a card under 16 GB the four-bit entry below is the one that fits."
     },
     {
-      "id": "ref2va.int4", "role": "optional", "goals": ["video"], "profiles": ["small", "lite"],
+      "id": "ref2va.int4", "role": "goal", "goals": ["video"], "profiles": [], "variant": "light",
       "subdir": "diffusion_models", "filename": "minimax-h3-ref2va-int4.safetensors",
-      "approx_gb": 10.97, "enabled": false, "gated": false,
+      "approx_gb": 10.97, "enabled": true, "gated": false,
       "hf_repo": "sfumato-ai/MiniMax-H3-INT4", "hf_path": "dit/minimax-h3-ref2va-int4.safetensors",
       "url": "https://huggingface.co/sfumato-ai/MiniMax-H3-INT4/tree/main/dit",
-      "pull_tier": null,
-      "note": "OFF BY DEFAULT. 11.0 GB instead of 19.5 and 34-43% lower VRAM, but the launcher passes --quant dit=int8 today, so no button loads this file. -DryRun lists it as the option it would take once that is a setting."
+      "pull_tier": "ref2va",
+      "note": "The recommended video model for a small card: 11.0 GB instead of 19.5, and the engine documents 34-43% lower VRAM for the four-bit DiTs. It loads with --quant dit=w4a8, which the launcher passes itself when this file is the one it found."
     },
     {
       "id": "image.int8", "role": "goal", "goals": ["stills"], "profiles": [],

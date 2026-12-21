@@ -64,12 +64,18 @@ Scale them to your hardware; the engine will happily spill to disk on a smaller 
 | `small` | `7gb` | `12gb` | 40 % | `qwen3vl_32b_minimax_h3_int4.safetensors` |
 
 `small` is for a card with 10 GB of VRAM or less. Both of its budgets sit *under* what the card
-actually has, because a budget bigger than the GPU is how an out-of-memory death starts. It needs
-the 4-bit text encoder on disk: the sidecar checks the boot files before it launches and names the
-one that is missing instead of letting the engine die part-way through.
+actually has, because a budget bigger than the GPU is how an out-of-memory death starts. It needs the
+4-bit text encoder on disk, and it is the profile the installer recommends the 11 GB four-bit video
+pair for: the sidecar checks the boot files before it launches and names the one that is missing
+instead of letting the engine die part-way through.
+
+The video checkpoint is loaded in whichever format that install chose, so the `--checkpoint`, the
+LoRA suffix (`:branch` on the four-bit files, `:fold` on the int8 ones) and `--quant dit=` all move
+together — the engine takes one `dit=` quantisation for a whole session and mixing the two formats in
+one command is how you get a checkpoint that loads and produces garbage.
 
 The profile the page opens with is resolved in this order — `-DefaultProfile`, then `HUB_PROFILE`,
-then the single word in `hub\profile.txt`, then `dedicated`. `/healthz` reports the result as
+then the first line of `hub\profile.txt`, then `dedicated`. `/healthz` reports the result as
 `default_profile` and the page adopts it, so a small box needs nothing typed at all. The three
 numbers live once in the sidecar (`$Profiles`) and are copied into the page's `PROFILES` map; if
 they ever disagree, the preflight advertises a budget the engine never got.

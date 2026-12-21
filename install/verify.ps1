@@ -47,8 +47,16 @@ function Get-VerifyReport {
         'diffusion_models' = [string]$Catalog.profiles.($Profile).text_encoder
     }
     $need = @()
+    $alts = @()
     foreach ($f in @($Catalog.files)) {
-        if ($f.role -eq 'boot' -and $f.filename) { $need += @{ sub = $f.subdir; name = $f.filename; label = $f.filename } }
+        if ($f.role -ne 'boot' -or -not $f.filename) { continue }
+        if ($f.variant) {
+            # the boot checkpoint exists in two formats and a machine ever installs one of them,
+            # so the pair is checked as alternatives: whatever is on disk is the right answer.
+            $alts += @{ sub = $f.subdir; name = $f.filename; label = $f.filename; which = [string]$f.variant }
+        } else {
+            $need += @{ sub = $f.subdir; name = $f.filename; label = $f.filename }
+        }
     }
     $te = Get-CatalogFile -Catalog $Catalog -Id ('te.' + $(if ($Profile -eq 'dedicated') { 'int8' } else { 'int4' }))
     if ($te -and $te.filename) { $need += @{ sub = $te.subdir; name = $te.filename; label = ($te.filename + '  (text encoder for ' + $Profile + ')') } }
@@ -63,6 +71,22 @@ function Get-VerifyReport {
             $v = 'no'
             if ($n.name -match 'vae') { $v = 'note' }      # the server only warns about the VAEs
             $rows += @{ label = $n.label; verdict = $v; detail = 'not under ' + $ModelsDir }
+        }
+    }
+    if (@($alts).Count -gt 0) {
+        $have = @()
+        foreach ($a in $alts) {
+            $hit = @()
+            try { $hit = @(Get-ChildItem -LiteralPath $ModelsDir -Recurse -File -Filter $a.name -ErrorAction SilentlyContinue) } catch {}
+            if ($hit.Count -gt 0) { $have += ($a.which + ': ' + $a.name + ' (' + [math]::Round(($hit[0].Length / 1GB), 2).ToString() + ' GB)') }
+        }
+        if ($have.Count -eq 1) {
+            $rows += @{ label = 'the boot checkpoint (one format is enough)'; verdict = 'ok'; detail = $have[0] }
+        } elseif ($have.Count -gt 1) {
+            $rows += @{ label = 'both boot formats are installed'; verdict = 'note'; detail = ('hub\profile.txt line 2 decides: ' + ($have -join '  |  ')) }
+        } else {
+            $names = @($alts | ForEach-Object { $_.name })
+            $rows += @{ label = 'the boot checkpoint'; verdict = 'no'; detail = ('neither of these is under ' + $ModelsDir + ': ' + ($names -join ', ')) }
         }
     }
 
@@ -87,6 +111,11 @@ function Get-VerifyReport {
         $got = ((Get-Content -LiteralPath $pf -TotalCount 1) -replace '^\s+|\s+$', '')
         if ($got -eq $Profile) { $rows += @{ label = 'hub\profile.txt'; verdict = 'ok'; detail = $got } }
         else { $rows += @{ label = 'hub\profile.txt'; verdict = 'no'; detail = ('says "' + $got + '" but this machine measured "' + $Profile + '"') } }
+        $plines = @((Get-Content -LiteralPath $pf -ErrorAction SilentlyContinue) | ForEach-Object { ($_ -replace '^\s+|\s+$', '') } | Where-Object { $_ })
+        $d2 = $(if ($plines.Count -gt 1) { $plines[1].ToLower() } else { '' })
+        if ($d2 -eq 'w4a8') { $rows += @{ label = 'which video model boots'; verdict = 'ok'; detail = 'the 11 GB four-bit pair (--quant dit=w4a8)' } }
+        elseif ($d2 -eq 'int8') { $rows += @{ label = 'which video model boots'; verdict = 'ok'; detail = 'the 19.5 GB int8 pair (--quant dit=int8)' } }
+        else { $rows += @{ label = 'which video model boots'; verdict = 'note'; detail = 'no second line in profile.txt, so the launcher picks from the card and from what is on disk' } }
     } else {
         $rows += @{ label = 'hub\profile.txt'; verdict = 'note'; detail = ('not written yet, so the launcher defaults to dedicated; measured ' + $Profile) }
     }

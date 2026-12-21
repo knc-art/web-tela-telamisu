@@ -94,7 +94,7 @@ installer's job is to close that loop. Two tables drive it: **what must exist to
 
 | Goal | Adds | Rough bytes |
 |---|---|---|
-| Video from a photo / from text (Ref2VA, T2VA) | Ref2VA DiT | 21.0 GB int8 · 11.8 GB int4 |
+| Video from a photo / from text (Ref2VA, T2VA) | Ref2VA DiT, in the format picked at install time | 19.5 GB int8 · 11.0 GB four-bit |
 | First-frame → last-frame video (FL2VA) | nothing, already required | — |
 | Stills (H3-Image) | H3-Image DiT + VAE | ~20.6 GB |
 | Upscale ×2 / ×4 (RelayVSR) | RelayVSR checkpoints + flash VAE | small |
@@ -115,10 +115,15 @@ Confirmed by the engine's own numbers, so this is a promise we can keep: at a VR
 runs down to 3 GB by streaming weights from NVMe at identical output. `preload_codecs
 degraded to disk` is normal on these cards, not an error.
 
-The int4 DiT (11.8 GB against 21.0 GB, 34–43% lower VRAM) is the real lever for an 8 GB
-card, but the launcher hardcodes `--quant dit=int8`. So the int4 DiT ships **disabled** until
-it has rendered on that machine. `install.ps1 -DryRun` will still show it as the option it
-would take.
+Both video formats are offered and the person installing picks one — the small card answer is
+recommended, never forced. The four-bit DiT (11.0 GB against 19.5 GB, and the engine's own numbers
+say 34–43% lower peak VRAM) is the pre-ticked choice on a card under 16 GB; taking the 19.5 GB int8
+pair there prints a warning that it spills hard and can fail with out of memory, and then does what
+was asked anyway, because it is their machine. Whichever pair is taken, the launcher boots the
+matching format: the second line of `hub/profile.txt` records `w4a8` or `int8`, and the sidecar
+turns that into `--checkpoint`, `--quant dit=` and the LoRA suffix the engine pairs with it
+(`:branch` for four-bit, `:fold` for int8). The boot checkpoint comes in both formats for the same
+reason — the engine loads one `--quant dit=` for the whole session, so the two files cannot be mixed.
 
 ## 5. Files it adds
 
@@ -212,11 +217,13 @@ settled and the design has no open questions left in it.
 - **ComfyUI is detect-only.** Two still-image buttons want it. The installer finds it if it is there,
   records the path, and if it is not, says which two buttons will be grey and moves on. It never
   installs ComfyUI and never rearranges its directory.
-- **The saved profile is a new one-word file: `hub/profile.txt`.** It follows the `tela-home.txt`
-  habit — one line, git-ignored, machine-local — rather than overloading that file, because the two
+- **The saved profile is a small git-ignored file: `hub/profile.txt`.** It follows the `tela-home.txt`
+  habit — plain text, machine-local — rather than overloading that file, because the two
   answers change on different clocks: the engine folder moves when you reinstall, the profile changes
-  when you move to another PC. `-DefaultProfile` and `HUB_PROFILE` still win over it, and the
-  launcher reads the same file the sidecar does.
+  when you move to another PC. It holds two lines: the budget profile, and the video model to boot
+  (`w4a8` for the 11 GB pair, `int8` for the 19.5 GB one); a file with only the first line still works,
+  the launcher then picks from the card and from what is on disk. `-DefaultProfile` and `HUB_PROFILE`
+  still win over it, and the launcher reads the same file the sidecar does.
 
 ## 10. What is actually tested, and what is borrowed
 
@@ -232,6 +239,16 @@ present through winget), with `-Yes -DryRun`:
   when *video* is ticked, nothing for stills when they are not), and the drive line says what will be
   free afterwards; files that are disabled, or that only the engine can name, are left out of the
   total instead of inflating it;
+- the video-model question offers both pairs, ticks the one the catalog recommends for the measured
+  card, and the plan then carries the other half of each pair as `not used` rows so the choice is
+  visible: this box (31.8 GB card) defaults to the int8 pair — 69.3 GB for *video*, 78.3 GB with every
+  goal; `-Profile small` defaults to the four-bit pair — 40.6 GB and 61.2 GB; `-VideoModel heavy`
+  on top of `-Profile small` swaps the file rows and prints the out-of-memory warning; a name that is
+  not `light` or `heavy` is met with a plain-English complaint and the recommended default;
+- the drive question lists every fixed drive with its free space and the drive type, ticks the biggest
+  fast one, and asks which one the model files should live on; on a single-drive box it degrades to the
+  folder question. A drive with less than the catalog minimum free gets the warning and a yes/no, and
+  taking it anyway is allowed — the installer warns about a spinning or USB drive and moves on.
 - the engine's installer line is printed and **not** run under `-DryRun`; declining a consented
   command prints the line and keeps going;
 - `-Verify` reports each check and exits 2 with the manual guide named; `-Uninstall` lists only what
@@ -258,10 +275,12 @@ Not proven, and claimed nowhere:
 - the tier names and `doctor --json` fields scraped from the engine come from its README, never
   executed here, which is exactly why `catalog.json` is the fallback and the scrape is best-effort;
 - nothing has run on any card under 24 GB. The first real target named is a 12 GB RTX 3060 with 32 GB
-  of system RAM: the installer would read 12 GB, clear the `lite` floor of 11 GB, pick `lite`, and ask
-  that drive for roughly 58 GB free for video alone or 78 GB with stills ticked — that arithmetic is
-  sound, the card has simply never been measured;
-- the int4 DiT (`ref2va.int4`) is listed and disabled: the launcher passes `--quant dit=int8`
-  hard-coded, so pointing at an int4 DiT would lie about what is loaded. The same repository also
-  carries an int4 copy of the boot checkpoint, 11 GB against 19.5, which is the first thing worth
-  trying on a small card once that quant choice becomes a setting.
+  of system RAM: the installer would read 12 GB, clear the `lite` floor of 11 GB, pick `lite`, offer the
+  11 GB four-bit pair first and ask that drive for roughly 41 GB free for video alone or 61 GB with
+  stills ticked — that arithmetic is sound, the card has simply never been measured;
+- the four-bit route is the engine's own (`--quant dit=w4a8 --quant text=w4a8`, and `tela pull ref2va
+  --quant dit=w4a8 --quant text=w4a8`), read off its README and CLI docs — **never run here, and no
+  finished video has come out of Telamisu on a small card on either format**. The `w4a8` boot path,
+  the `:branch` LoRA suffix and the `--models` flag on `tela pull` are all doc-derived, so the first
+  run on a 12 GB card is the real test of this whole round; `install.bat -Verify` is what tells you
+  whether the file the launcher points at is actually on disk.

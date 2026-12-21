@@ -94,12 +94,14 @@ NVIDIA GeForce RTX 4090, 24564 MiB, 566.14
 * **Under 8 GB VRAM** — it will still work, slowly, by spilling to disk. Expect many minutes for a
   short clip. If you have an integrated GPU (Intel/AMD graphics only, no NVIDIA card) this will not
   run at all; the engine needs CUDA.
-* **8–12 GB VRAM** — an RTX 3060 12 GB is the common one here. This works, on the `lite` budget: the
-  13.7 GB four-bit text encoder instead of the 25 GB one, and the same 19.5 GB video model, which is
-  bigger than the card, so the engine spills the overflow to disk and it runs slower than the machines
-  above. Plan on ~58 GB free for video alone, ~78 GB if you also want stills, and 32 GB of system RAM
-  is comfortable where 16 GB is tight. Nobody has timed this on a real 12 GB card yet, so those are
-  budgets, not promises.
+* **8–12 GB VRAM** — an RTX 3060 12 GB is the common one here. This works, on the `lite` budget, and
+  the installer offers you two video models and recommends the lighter one: the 11 GB four-bit pair
+  (`dit=w4a8`, plus the 13.7 GB four-bit text encoder instead of the 25 GB one) comes to about **41 GB
+  free for video alone, about 61 GB if you also want stills**. The 19.5 GB int8 pair is still offered —
+  it is what the engine's benchmarks were taken with — but its model is bigger than the card, so the
+  engine spills the overflow to disk, it runs slower, and a render can fail with out of memory; that
+  warning is printed and the choice is still yours. 32 GB of system RAM is comfortable where 16 GB is
+  tight. Nobody has timed either pair on a real 12 GB card yet, so those are budgets, not promises.
 * **GTX 16 / GTX 10 series** — not supported by the prebuilt engine. RTX only.
 * **AMD Radeon** — not supported. CUDA only.
 
@@ -256,21 +258,29 @@ an RTX 4090 (+1.9% time) and **7.30 GiB** on an RTX 3090 (+2.6%), and it runs do
 trade is minutes, not quality. Two things follow from that.
 
 **The `small` and `lite` profiles need the 4-bit text encoder.** Both name
-`text_encoders\qwen3vl_32b_minimax_h3_int4.safetensors` (14.7 GB) on the engine's command line. If
+`text_encoders\qwen3vl_32b_minimax_h3_int4.safetensors` (13.7 GB) on the engine's command line. If
 you only installed the 25.3 GB int8 encoder, those profiles point at a file that is not there.
-Fetching it is one line — `tela pull` picks the pack built for your card's architecture:
+`install.bat` fetches the matching one for you; by hand it is one line, and `--models` points it at
+the folder this install actually uses — without it the engine writes to `~\.tela\models`:
 
 ```powershell
-$env:TELA_MODELS = "$env:LOCALAPPDATA\tela\models"
-tela pull ref2va --yes --gpu auto
+tela pull ref2va --yes --gpu auto --models "G:\tela\models" --quant dit=w4a8 --quant text=w4a8
 ```
 
-**There is a 4-bit version of the model itself too** —
+**The video model itself comes in both formats and the installer asks which one you want.** The
+four-bit pair —
 [`diffusion_models/minimax-h3-ref2va-int4.safetensors`](https://huggingface.co/sfumato-ai/MiniMax-H3-INT4)
-— 11.8 GB instead of 21.0, for 34–43% lower VRAM. Worth having on a small card, and it encodes your
-prompt several times faster. To be straight about it: Telamisu hands the engine `--quant dit=int8`
-today, so no button uses that file until it becomes a setting; the int8 checkpoint is what loads.
-Keep both if you have the disk.
+plus its matching boot checkpoint `minimax-h3-fl2va-int4.safetensors`, 11.0 GB each instead of 19.5 —
+is what is recommended under 16 GB of VRAM, and the engine's own numbers put it 34–43% lower in VRAM.
+The int8 pair is the one the benchmarks were taken with and stays on offer everywhere; on a small
+card the installer says plainly that it spills hard and can fail with out of memory, then does what
+you asked, because it is your machine.
+
+The two cannot be mixed inside one run — the engine loads a single `--quant dit=` for the whole
+session — so the second line of `hub\profile.txt` records your answer (`w4a8` or `int8`) and the
+launcher boots the matching checkpoint, quant flags and LoRA (`:branch` for four-bit, `:fold` for
+int8). Changed your mind? Run `install.bat` again: only those two files differ, everything else you
+already downloaded stays put.
 
 Budget-wise, `small` asks the engine for 7 GB of VRAM and 12 GB of RAM — deliberately *under* an 8 GB
 card, because a budget larger than the card is how you get an out-of-memory death. If the drive
@@ -292,9 +302,12 @@ robocopy "E:\tela-models" $dst /E /COPY:DAT /DCOPY:DAT /R:2 /W:5 /NP /MT:8
 Then, in order:
 
 1. `tela doctor` in a new window — it reads that folder and says what it can see.
-2. Put one word in `hub\profile.txt`: `dedicated`, `lite` or `small`. The profile belongs to the
-   *machine*, so the second PC usually wants a different one from the first; the launcher and the
-   page both read that file, and `HUB_PROFILE` still wins if you set it.
+2. Put two lines in `hub\profile.txt`, or let `install.bat` write them: the budget profile —
+   `dedicated`, `lite` or `small` — and the video model to boot, `w4a8` for the 11 GB four-bit pair or
+   `int8` for the 19.5 GB one. Both belong to the *machine*, so the second PC usually wants different
+   answers from the first; the launcher and the page both read that file, and `HUB_PROFILE` still wins
+   if you set it. A file with only the first line is fine — the launcher then picks from the card and
+   from whichever pair is on disk.
 3. One engine per graphics card. Close ComfyUI while it renders — the two fight over VRAM and the
    loser dies.
 4. The page listens on `127.0.0.1` only, on purpose. It drives the card in the same box as the page,

@@ -31,6 +31,19 @@ point of the list is that every item is a bug somebody could actually hit on a s
   it.
 - The installer writes the machine's profile to `hub/profile.txt`, so the launcher starts with budgets
   that fit this PC instead of the default.
+- **You pick the drive.** Every fixed drive is listed with its free space and what kind of disk it is,
+  the biggest fast one is pre-ticked, an SSD is recommended, and a drive with little room or one that
+  spins gets a plain warning and then does what you chose anyway. The spill folder goes on the same
+  drive as the weights, because splitting them across a slow link is slower, not safer.
+- **You pick the video model.** The 11 GB four-bit pair (`dit=w4a8`, ~34–43% less VRAM) is recommended
+  and pre-ticked on a card under 16 GB; the 19.5 GB int8 pair the engine's benchmarks were taken with is
+  offered on every machine. Taking the big pair on a small card prints that it spills hard and can fail
+  with out of memory, and then fetches it — the outcome is the person's call, and re-running
+  `install.bat` and switching to the 11 GB pair only re-fetches two files. The launcher boots whichever
+  pair is installed: `--checkpoint`, `--quant dit=` and the LoRA (`:branch` for four-bit, `:fold` for
+  int8) move together, chosen from the second line of `hub/profile.txt`. This is the engine's own
+  documented route, and it has **not** produced a finished video here on any card — see the honesty
+  list in `docs/BOOTSTRAP.md`.
 
 Tested by a dry run on one Windows 11 box, and by fetching one 0.56 GB file for real and deleting it
 again. No install has been completed by it yet and it has not seen a card under 24 GB. The limits are
@@ -53,8 +66,17 @@ listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
 - The page's `PROFILES` numbers had drifted from the sidecar's (it showed 26/18 GiB and 80 %); they
   now match `$Profiles` in `hub/telamisu-server.ps1`, so the preflight can no longer advertise a
   budget the engine was never given.
-- New `hub/profile.txt`: one word, read by both the launcher and the sidecar, so the right profile
-  for the machine is chosen once and nobody has to remember an environment variable. `hub/telamisu.bat`
+- `tela pull` wrote to its own default folder (`$TELA_MODELS`, else `~\.tela\models`) while the
+  installer could be pointed at any drive, so an install on a second drive would have pulled ~40 GB of
+  weights into a folder the launcher never looks in. The pull lines now carry `--models "<the folder you
+  chose>"`, plus the explicit `--quant dit=… --quant text=…` pair — an explicit `--quant` beats the
+  `--gpu auto` pack, which on the newest cards would otherwise fetch a format this launcher cannot boot.
+- The page's quantisation dropdowns offered `fp8` / `fp16` / `fp32` for the DiT and VAE decoder, values
+  the engine does not accept; they now list what `render --quant` really takes, so a command copied from
+  the builder is a command the engine will run.
+- New `hub/profile.txt`: two lines — the memory profile and which video model to boot — read by both the
+  launcher and the sidecar, so the right settings for the machine are chosen once and nobody has to
+  remember an environment variable. A file with only the profile line still works. `hub/telamisu.bat`
   no longer forces `dedicated` over it. The file is ignored by git — it describes the machine.
 
 ### Docs
@@ -63,8 +85,12 @@ listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
   optional mode (+21.4 GB), there is a section for 8 GB cards with the engine's own measured peaks
   (7.43 GiB on an RTX 4090, 7.30 GiB on an RTX 3090) and a note that `preload_codecs degraded to
   disk` is a normal start, and a section on copying an existing `models` folder to a second PC
-  instead of downloading ~48 GB again.
-- `docs/ENGINE.md`: the `small` profile, and the order the default profile is resolved in.
+  instead of downloading ~48 GB again. The 8–12 GB entry now quotes the four-bit pair's real cost
+  (~41 GB for video, ~61 GB with stills) instead of telling a small card to take the 19.5 GB model,
+  the hand-written `tela pull` line carries `--models` and the `--quant` pair, and the stale sentence
+  claiming the launcher always passes `--quant dit=int8` is gone.
+- `docs/ENGINE.md`: the `small` profile, the order the default profile is resolved in, and why the
+  checkpoint, its LoRA suffix and `--quant dit=` have to move together.
 - `CONTRIBUTING.md`: says what an installer here is allowed to do (run the engine's own installer
   with your yes on the command line) and what it never may (host, mirror or proxy the engine or a
   weight). `docs/BOOTSTRAP.md` is the design behind that.

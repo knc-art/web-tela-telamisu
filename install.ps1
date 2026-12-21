@@ -27,6 +27,7 @@ param(
     [string]$Goal = '',
     [string]$ModelsDir = '',
     [string]$Profile = 'auto',
+    [string]$VideoModel = '',          # light (11 GB four-bit) | heavy (19.5 GB int8) | '' = ask
     [string]$EngineHome = '',
     [switch]$AllowSlow
 )
@@ -134,6 +135,8 @@ if (-not $Repair) {
 
 # ----------------------------------------------------------------- step 3: disk
 Write-Step 3 'Where the files go'
+Write-Say ([string]$Catalog.disk.space_note) 'White'
+Write-Say ([string]$Catalog.disk.ssd_note) 'White'
 foreach ($d in $Machine.disks) {
     $tag = $d.media
     if ($d.media -eq 'hdd') { $tag = 'spinning disk - slow for this' }
@@ -142,8 +145,29 @@ foreach ($d in $Machine.disks) {
     Write-Fact ('drive ' + $d.letter) ($d.free_gb.ToString() + ' GB free of ' + $d.total_gb.ToString() + '   ' + $tag)
 }
 if (-not $ModelsDir) {
-    Write-Say ('Best pick: ' + $Machine.default_models_dir) 'White'
-    $ModelsDir = Read-Answer 'Where should the model files live?' $Machine.default_models_dir 'models_dir'
+    # The drives are on the screen above, so the question is which one, not what to type. The
+    # recommendation is only that: any drive can be picked, and the warnings below are printed
+    # whatever the answer, because the machine is theirs and the outcome is theirs too.
+    $driveItems = @()
+    foreach ($d in $Machine.disks) {
+        $tag = 'SSD'
+        if ($d.media -eq 'hdd') { $tag = 'spinning disk: every render slower' }
+        elseif ($d.media -eq 'nvme') { $tag = 'NVMe: the best choice' }
+        elseif ($d.media -eq 'usb') { $tag = 'USB: too slow, and easy to unplug mid-render' }
+        $det = $tag + '   ' + $d.free_gb.ToString() + ' GB free'
+        if ($d.root -eq (Split-Path -Qualifier $Machine.default_models_dir) + '\') { $det += '   (recommended)' }
+        $driveItems += @{ id = $d.letter; label = ($d.letter + '   ' + $d.free_gb.ToString() + ' GB free   ' + $tag);
+                          detail = $det; gb = 0;
+                          on = ($d.root -eq (Split-Path -Qualifier $Machine.default_models_dir) + '\') }
+    }
+    if (@($driveItems).Count -gt 1) {
+        $pickDrive = Select-FromList -Title ([string]$Catalog.disk.drive_question) -Items $driveItems -Key 'models_drive'
+        $letter = $(if (@($pickDrive).Count -gt 0) { [string](@($pickDrive)[0].id) } else { [string]$Machine.default_models_dir.Substring(0, 1) })
+        $ModelsDir = Read-Answer ('Folder on ' + $letter + ': for the model files') ($letter + ':\tela\models') 'models_dir'
+    } else {
+        Write-Say ('Best pick: ' + $Machine.default_models_dir) 'White'
+        $ModelsDir = Read-Answer 'Where should the model files live?' $Machine.default_models_dir 'models_dir'
+    }
 }
 if (-not (Test-Path -LiteralPath $ModelsDir)) {
     if (Test-Yes ('Create ' + $ModelsDir + '?') $true 'mkmodels') {
@@ -156,7 +180,15 @@ foreach ($d in $Machine.disks) {
     if ($d.root -ne $qual) { continue }
     if ($d.media -eq 'hdd') { Write-Warn 'that drive spins. The engine streams weights from disk while it renders, so a hard drive makes every video slower even when there is plenty of room.' }
     if ($d.media -eq 'usb') { Write-Warn 'a USB drive is too slow and too easy to unplug. Pick a drive inside the machine.' }
-    if ($d.free_gb -lt [double]$Catalog.disk.minimum_free_gb) { Write-Warn ('only ' + $d.free_gb.ToString() + ' GB free; the weights alone want about ' + [string]$Catalog.disk.minimum_free_gb + ' GB, plus room for spill files and your finished videos.') }
+    if ($d.free_gb -lt [double]$Catalog.disk.minimum_free_gb) {
+        Write-Warn ('only ' + $d.free_gb.ToString() + ' GB free; the weights alone want about ' + [string]$Catalog.disk.minimum_free_gb + ' GB, plus room for spill files and your finished videos.')
+        if (-not (Test-Yes 'Use that drive anyway?' $false 'disk_room' -OnAutoYes)) {
+            Stop-Install 'where the files go' 'you would rather not run tight on that drive. Free room on it, or pick another one - run install.bat again and choose a different drive.' 'What you need'
+        }
+    }
+    if ($d.media -eq 'hdd' -or $d.media -eq 'usb') {
+        Write-Say 'You picked this drive, so we go with it - just know a render can take two or three times as long on one of these.' 'DarkGray'
+    }
     Write-Fact 'spill files' (((Split-Path -Qualifier $ModelsDir) + '\tela-spill') + '   same drive, on purpose') 'DarkGray'
 }
 
@@ -179,6 +211,28 @@ if ($Machine.comfy.found) {
 } elseif (@($Goals | ForEach-Object { $_.id }) -contains 'stills') {
     Write-Say 'No ComfyUI here. The two still-image buttons that need it stay grey until you add it; docs\INSTALL.md section 10 shows how, and this installer will not do it for you.' 'DarkGray'
 }
+
+# ---- which video model. Both do the same jobs; only one of them fits a small card, so the
+# ---- smaller one is the recommended answer and the bigger one stays available with its warning
+# ---- printed. Nothing here decides for the user: the heavy pair is a real option on any machine.
+Write-Host ''
+$vmDefault = [string]$Catalog.video_model.default_for.($pick.profile)
+if ($VideoModel -and $VideoModel -notin @('light', 'heavy')) { Write-Warn ('-VideoModel ' + $VideoModel + ' is not a name I know: taking light or heavy.') }
+$vmPreset = if ($VideoModel -in @('light', 'heavy')) { $VideoModel } else { $vmDefault }
+$vmItems = @()
+foreach ($o in @($Catalog.video_model.options)) {
+    $det = [string]$o.detail
+    if ($o.id -eq $vmDefault) { $det = 'recommended for your card. ' + $det }
+    $vmItems += @{ id = $o.id; label = $o.label; detail = $det; gb = $o.gb; on = ($o.id -eq $vmPreset) }
+}
+$vmSel = Select-FromList -Title ([string]$Catalog.video_model.question) -Items $vmItems -Key 'video_model'
+$VideoModel = $(if (@($vmSel).Count -gt 0) { [string](@($vmSel)[0].id) } else { $vmPreset })
+$vmOpt = $null
+foreach ($o in @($Catalog.video_model.options)) { if ($o.id -eq $VideoModel) { $vmOpt = $o } }
+if ($vmOpt -and [string]$vmOpt.warning -and $VideoModel -eq 'heavy') {
+    Write-Warn ([string]$vmOpt.warning)
+}
+Write-Say ([string]$Catalog.video_model.note) 'DarkGray'
 
 # ----------------------------------------------------------- step 5: reuse
 Write-Step 5 'Already downloaded somewhere?'
@@ -248,12 +302,12 @@ if ($Machine.ffmpeg.found) {
 Write-Step 8 'The plan'
 $truth = @{ tiers = @(); notes = @() }
 if ($Machine.engine.found -and $Machine.engine.exe) { $truth = Get-EngineTruth -Exe $Machine.engine.exe -Catalog $Catalog }
-$ShowInt4 = ($pick.profile -eq 'small' -or $pick.profile -eq 'lite')
+$DitLine = $(if ($VideoModel -eq 'light') { 'w4a8' } else { 'int8' })   # second line of hub\profile.txt: what the launcher must boot
 $tries = 0
 $approved = 'n'
 while ($true) {
     $Plan = New-InstallPlan -Machine $Machine -Catalog $Catalog -Goals $Goals -ProfileName $pick.profile `
-                            -ModelsDir $ModelsDir -EngineTruth $truth -ShowInt4:$ShowInt4
+                            -ModelsDir $ModelsDir -EngineTruth $truth -VideoModel $VideoModel
     Show-Plan -Plan $Plan -Machine $Machine -Goals $Goals | Out-Null
     if ($Repair) { Write-Say 'Repair mode: files already in place are left alone, only the gaps are fetched.' 'Cyan' }
     $approved = Approve-Plan -Plan $Plan
@@ -292,10 +346,11 @@ if (Test-Path -LiteralPath $pfPath) {
     if ($now -and $now -ne $pick.profile) { Write-Warn ('hub\profile.txt currently says "' + $now + '"') }
 }
 if ($DryRun) {
-    Write-Say ('(dry run) would write ' + $pfPath + ' with: ' + $pick.profile) 'DarkGray'
+    Write-Say ('(dry run) would write ' + $pfPath + ' with: ' + $pick.profile + ' then ' + $DitLine) 'DarkGray'
 } else {
-    Set-Content -LiteralPath $pfPath -Value $pick.profile -Encoding ASCII
-    Write-Say ('hub\profile.txt  ->  ' + $pick.profile) 'Green'
+    # line 1 = memory budgets, line 2 = which DiT format to boot (w4a8 = the 11 GB four-bit files)
+    Set-Content -LiteralPath $pfPath -Value @($pick.profile, $DitLine) -Encoding ASCII
+    Write-Say ('hub\profile.txt  ->  ' + $pick.profile + ' + ' + $(if ($DitLine -eq 'w4a8') { 'the 11 GB four-bit video models' } else { 'the 19.5 GB int8 video models' })) 'Green'
 }
 if ($Machine.engine.found) {
     $hint = Join-Path $RepoRoot 'tela-home.txt'

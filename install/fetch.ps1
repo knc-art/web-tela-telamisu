@@ -41,14 +41,22 @@ function Update-PullCommands {
     <# One printed block, one yes, then they run in order. Asking per tier would be
        five identical questions in a row, which is how installers get said yes to
        without being read. #>
-    param([array]$Tiers, [string]$Exe)
+    param([array]$Tiers, [string]$Exe, [array]$Quant, [string]$ModelsDir)
+    $qflags = ''
+    foreach ($q in @($Quant)) { if ($q) { $qflags += ' --quant ' + $q } }
+    $mflag = ''
+    if ($ModelsDir) { $mflag = ' --models "' + $ModelsDir.TrimEnd('\') + '"' }
     $lines = @()
     foreach ($t in $Tiers) {
-        $lines += ('"' + $Exe + '" pull ' + $t + ' --yes --gpu auto')
+        # --gpu auto alone would pick a pack by card generation (nvfp4 on the newest cards,
+        # which this launcher cannot boot), so an explicit --quant always goes with it.
+        $lines += ('"' + $Exe + '" pull ' + $t + ' --yes --gpu auto' + $mflag + $qflags)
     }
     Write-Host ''
     Write-Say 'The engine downloads its own weights and checks their checksums. It would run:' 'White'
     foreach ($l in $lines) { Write-Host ('      ' + $l) -ForegroundColor Yellow }
+    if ($qflags) { Write-Say 'The --quant flags are the video model you picked, so it fetches exactly those files and no others.' 'DarkGray' }
+    if ($mflag) { Write-Say 'The --models flag points the download at the folder you chose above.' 'DarkGray' }
     Write-Say 'Your machine talks to the model host directly. We store no copy of any of it.' 'DarkGray'
     $script:Ui.Commands += @{ title = 'engine pull'; command = ($lines -join '  ;  '); run = $false }
     $go = $false
@@ -146,7 +154,7 @@ function Install-Weights {
     param($Plan, $Machine, $Catalog)
     $done = 0; $failed = @()
     if (@($Plan.pull).Count -gt 0) {
-        if (Update-PullCommands -Tiers @($Plan.pull) -Exe $Machine.engine.exe) { $done += @($Plan.pull).Count }
+        if (Update-PullCommands -Tiers @($Plan.pull) -Exe $Machine.engine.exe -Quant @($Plan.pull_quant) -ModelsDir $Plan.models_dir) { $done += @($Plan.pull).Count }
         else { $failed += @($Plan.pull) }
     }
     foreach ($r in @($Plan.direct)) {
