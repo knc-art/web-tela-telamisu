@@ -188,7 +188,11 @@ Multi-GPU. Any change to `tela.exe`, which is third-party under BUSL-1.1 and sta
 ## 8. Checks before this is mergeable
 
 - Runs on a bare PC with nothing installed and finishes with the page open and one video made.
-- Runs twice: second run downloads nothing and changes nothing.
+- Runs twice: second run downloads nothing and changes nothing. **`install/selftest/second-run-test.ps1`
+  runs this locally** — a whole install against a fake models folder and a downloader that only writes a
+  few megabytes, then the same run again: the same total quoted, not one request, and every file the first
+  run left behind identical by size, timestamp and SHA-256. The first version of that check failed on the
+  real scripts, and what it caught was the engine's `pull` tier being offered again with nothing missing.
 - `-DryRun` on the 8 GB box predicts the same file list that `-Verify` then reports.
 - Every prompt is readable by someone who has never opened a terminal.
 - `install.ps1` and everything under `install/` parses under **Windows PowerShell 5.1** — no
@@ -245,11 +249,12 @@ Most of what follows is re-runnable in under half a minute, by anybody, on a mac
 
     powershell -NoProfile -ExecutionPolicy Bypass -File install\selftest\run.ps1
 
-Eleven scripts, 338 checks, that build a fake models folder, a fake `profile.txt`, a person who types
+Twelve scripts, 396 checks, that build a fake models folder, a fake `profile.txt`, a person who types
 scripted answers, a machine with drives it does not have (a SATA SSD, a spinning backup disk, a USB
-stick, a network share), a downloader that writes a file of a chosen size and a stand-in program that
-warns on stderr while doing its job perfectly, all under `%TEMP%`: no engine, no card, no download,
-nothing of yours touched. Two of the eleven need no fake machine at all. One reads the weight names out
+stick, a network share), a downloader that writes a file of a chosen size, a stand-in program that
+warns on stderr while doing its job perfectly, and a second copy of the whole install run against that
+pretend network, all under `%TEMP%`: no engine, no card, no download,
+nothing of yours touched. Two of the twelve need no fake machine at all. One reads the weight names out
 of `install/catalog.json` and out of `hub/telamisu-server.ps1` and fails if those two lists ever stop
 being the same list. The other takes §8's "CI rules by hand" bullet, reads those rules out of
 `.github/workflows/ci.yml` while it runs, and applies them to this checkout — so those rules get
@@ -328,6 +333,14 @@ present through winget), with `-Yes -DryRun`:
   reported as failing, with its real exit code. The same stand-in against the previous shape of that call
   printed `no (exit 1)` for a healthy engine: a false alarm on the one screen people trust to be true, now
   fixed and tested both ways;
+- running the same installer a second time was driven end to end against a fake models folder and a
+  pretend network - 58 checks: the first run fills the folder, a file truncated the way a dropped
+  browser download does is spotted and fetched back on its own, and the second run quotes the same
+  total, asks the network for nothing, and leaves every file the first run put there identical by name,
+  size, timestamp and SHA-256. It asks the harder question too: a tier the engine downloads for itself
+  should not be offered again once every file in that tier is on disk. In the version before that check
+  it was, so `plan.ps1` now queues a `pull` tier only while one of its rows is still `to fetch` or
+  `wrong size`, and a declined offer prints the full command, logs nothing as run, and changes no file;
 - `-Verify` reports each check and exits 2 with the manual guide named; `-Uninstall` deletes the two
   files this installer wrote, removes no folder at all, and deletes nothing without a typed `y`;
 - `-Uninstall` was run against a fake drive whose spill folder holds a file that is not ours. 19

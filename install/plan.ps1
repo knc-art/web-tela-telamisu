@@ -214,14 +214,18 @@ function New-InstallPlan {
                 $p.present_gb += $hit[0].gb
             }
         }
-        if ($row.state -in @('to fetch', 'wrong size')) { $p.fetch_gb += [double]$f.approx_gb }
+        $needFetch = ($row.state -in @('to fetch', 'wrong size'))
+        if ($needFetch) { $p.fetch_gb += [double]$f.approx_gb }
         # the total is what THIS setup needs, so a file that is not used or cannot be
         # fetched from here is counted out of it - the sum must not lie about the cost
         if ($row.state -notin @('not used', 'not fetched')) {
             if ($row.state -eq 'already here') { $p.total_gb += $row.gb } else { $p.total_gb += $gb }
         }
-        if ($row.route -eq 'pull' -and $p.pull -notcontains $row.tier) { $p.pull += $row.tier }
-        if ($row.route -eq 'direct' -and $row.state -in @('to fetch', 'wrong size')) { $p.direct += $row }
+        # A tier goes to the engine's own downloader only while something in it is still missing.
+        # Offering `tela pull` again on a machine that already holds every file would re-run a
+        # download whose only answer is "already there" - the second run should fetch nothing.
+        if ($row.route -eq 'pull' -and $needFetch -and $p.pull -notcontains $row.tier) { $p.pull += $row.tier }
+        if ($row.route -eq 'direct' -and $needFetch) { $p.direct += $row }
         $p.files += $row
     }
 

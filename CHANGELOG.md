@@ -59,44 +59,58 @@ point of the list is that every item is a bug somebody could actually hit on a s
   documented route, and it has **not** produced a finished video here on any card — see the honesty
   list in `docs/BOOTSTRAP.md`.
 
-- `install/selftest/run.ps1` — the checks that need no card, no engine and no download, now part of the
-  repo instead of one person's temp folder. Eleven scripts build a fake models folder, a fake
-  `profile.txt`, a person who types scripted answers, a machine whose drives do not exist (a SATA SSD,
-  a spinning backup disk, a USB stick, a network share), cards that are typed rather than measured,
-  a downloader that writes a file of a chosen size and a stand-in program that warns on stderr
-  while succeeding, all under `%TEMP%`, and cover which video model boots, what `-Verify`
-  reports for each combination of files and profile lines, every question the installer asks,
-  which drive it recommends and how much room is left on it after the download, which memory
-  budgets a card gets and whether the installer and the launcher still name the same three, the
-  download stage's decisions after a transfer ends — right size renamed into place, short file
-  refused, half file kept, token kept off the screen — and what every screen says about a tool
-  that talks on stderr, and which files `-Uninstall` may delete on a fake drive that also holds
-  a folder the installer never made. The tenth and eleventh ask nothing of a machine and contact nothing.
-  The tenth reads the weight names out of `install/catalog.json` and the weight names out of
-  `hub/telamisu-server.ps1`, where the engine's command line is built, and fails if those two lists ever
-  stop meaning the same thing — the boot files, the text encoder each memory budget names, the `dit=`
-  quant each video format needs, the LoRA's suffix, the GB a pair advertises, and the two files the ×2
-  upscale button looks for. The eleventh takes the rules CI checks by eye — no machine-specific path in a
-  tracked file, no binary or weight, nothing over the size limit, no credential-shaped string — reads
-  them out of `.github/workflows/ci.yml` as it runs, proves each one still matches a made-up sample, and
-  then applies them to this checkout, adding three the workflow cannot see from outside: the shipped
-  scripts and `catalog.json` stay ASCII with LF endings and no byte-order mark, every check in that
-  folder is wired into `run.ps1`, and `install.ps1` loads exactly the five modules the design names.
-  CI runs them on Windows PowerShell 5.1.
-  `install/selftest/README.md` says what each covers and what it structurally cannot prove.
+- `install/selftest/run.ps1` — the checks that need no card, no engine and no download, now part
+  of the repo instead of one person's temp folder. Twelve scripts build a fake models folder, a
+  fake `profile.txt`, a person who types scripted answers, a machine whose drives do not exist (a
+  SATA SSD, a spinning backup disk, a USB stick, a network share), cards that are typed rather
+  than measured, a downloader that writes a file of a chosen size, a stand-in program that warns
+  on stderr while succeeding, and a whole install run twice against a pretend network, all under
+  `%TEMP%`, and cover which video model boots, what `-Verify` reports for each combination of
+  files and profile lines, every question the installer asks, which drive it recommends and how
+  much room is left on it after the download, which memory budgets a card gets and whether the
+  installer and the launcher still name the same three, the download stage's decisions after a
+  transfer ends — right size renamed into place, short file refused, half file kept, token kept
+  off the screen — and what every screen says about a tool that talks on stderr, and which files
+  `-Uninstall` may delete on a fake drive that also holds a folder the installer never made. Two
+  of the twelve ask nothing of a machine and contact nothing, and the one that asks least of a
+  real PC is the check that installs everything twice over: the second pass quotes the same total,
+  asks the network for nothing, and leaves every file the first pass wrote identical by size,
+  timestamp and hash. One reads the weight names out of `install/catalog.json` and the weight
+  names out of `hub/telamisu-server.ps1`, where the engine's command line is built, and fails if
+  those two lists ever stop meaning the same thing — the boot files, the text encoder each memory
+  budget names, the `dit=` quant each video format needs, the LoRA's suffix, the GB a pair
+  advertises, and the two files the ×2 upscale button looks for. The other takes the rules CI
+  checks by eye — no machine-specific path in a tracked file, no binary or weight, nothing over
+  the size limit, no credential-shaped string — reads them out of `.github/workflows/ci.yml` as it
+  runs, proves each one still matches a made-up sample, and then applies them to this checkout,
+  adding three the workflow cannot see from outside: the shipped scripts and `catalog.json` stay
+  ASCII with LF endings and no byte-order mark, every check in that folder is wired into
+  `run.ps1`, and `install.ps1` loads exactly the five modules the design names. CI runs them on
+  Windows PowerShell 5.1. `install/selftest/README.md` says what each covers and what it
+  structurally cannot prove.
 
-Tested by a dry run on one Windows 11 box, and by fetching one 0.56 GB file for real and deleting it
-again — and re-runnable in under half a minute with `install\selftest\run.ps1` (eleven scripts, 338
-checks: 67 of them on the file names the catalog promises against the ones the launcher really hands the
-engine, 48 on the repo rules CI would otherwise only check after a push, 44 on which drive gets
-recommended and what room is left afterwards, 51 on which
-memory budgets a card gets and whether both sides of `hub/profile.txt` still name the same three, 31
-on the download stage alone, 19 on what `-Uninstall` is allowed to delete, 11 on what the screens say
-when a tool that works perfectly warns on stderr). No install has been completed by it yet and it has
-not seen a card under 24 GB. The limits are listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
+Tested by a dry run on one Windows 11 box, and by fetching one 0.56 GB file for real and deleting
+it again — and re-runnable in under half a minute with `install\selftest\run.ps1` (twelve scripts,
+396 checks: 58 of them on running the whole installer twice over against a fake models folder and
+a pretend network - same total, zero requests, every byte left unchanged - and 67 on the file
+names the catalog promises against the ones the launcher really hands the engine, 48 on the repo
+rules CI would otherwise only check after a push, 44 on which drive gets recommended and what room
+is left afterwards, 51 on which memory budgets a card gets and whether both sides of
+`hub/profile.txt` still name the same three, 31 on the download stage alone, 19 on what
+`-Uninstall` is allowed to delete, 11 on what the screens say when a tool that works perfectly
+warns on stderr). No install has been completed by it yet and it has not seen a card under 24 GB.
+The limits are listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
 
 ### Fixed
 
+- **A second run asked the engine to download files it already had.** With every weight already on disk,
+  the plan still queued the engine's own `pull` tier, so a re-run printed a download command for files
+  sitting right there and asked *Run those now?* over nothing - the one thing this installer promises not
+  to do when it is run twice. A tier is now queued only while one of its rows is still `to fetch` or
+  `wrong size`; rows already in place are counted as owned and printed as `(skip)`.
+  `install/selftest/second-run-test.ps1` installs everything twice against a fake models folder and a
+  pretend network and goes red if the second pass offers a tier, a download, or changes a single byte. It
+  caught this on its first run against the code before the fix.
 - **The check that guards the repo was the one thing in it that would have failed CI.**
   `install/selftest/fetch-test.ps1` proves the installer keeps `HF_TOKEN` off the screen by putting a
   sentinel in the environment and watching what gets printed. That sentinel was `hf_` followed by twenty
