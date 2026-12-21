@@ -122,7 +122,7 @@ function Get-VerifyReport {
     if (Test-Path -LiteralPath $pf) {
         $got = ((Get-Content -LiteralPath $pf -TotalCount 1) -replace '^\s+|\s+$', '')
         if ($got -eq $Profile) { $rows += @{ label = 'hub\profile.txt'; verdict = 'ok'; detail = $got } }
-        else { $rows += @{ label = 'hub\profile.txt'; verdict = 'no'; detail = ('says "' + $got + '" but this machine measured "' + $Profile + '"') } }
+        else { $rows += @{ label = 'hub\profile.txt'; verdict = 'no'; detail = ('says "' + $got + '" - what this run picked is "' + $Profile + '"') } }
         $plines = @((Get-Content -LiteralPath $pf -ErrorAction SilentlyContinue) | ForEach-Object { ($_ -replace '^\s+|\s+$', '') } | Where-Object { $_ })
         $d2 = $(if ($plines.Count -gt 1) { $plines[1].ToLower() } else { '' })
         # The answer is only worth anything if the file it points at is really there - people move a
@@ -145,7 +145,7 @@ function Get-VerifyReport {
         elseif ($plines.Count -gt 1) { $rows += @{ label = 'which video model boots'; verdict = 'note'; detail = ('second line of profile.txt says "' + $plines[1] + '", which is not a model this launcher can boot') } }
         else { $rows += @{ label = 'which video model boots'; verdict = 'note'; detail = 'no second line in profile.txt, so the launcher picks from the card and from what is on disk' } }
     } else {
-        $rows += @{ label = 'hub\profile.txt'; verdict = 'note'; detail = ('not written yet, so the launcher defaults to dedicated; measured ' + $Profile) }
+        $rows += @{ label = 'hub\profile.txt'; verdict = 'note'; detail = ('not written yet, so the launcher defaults to dedicated; what this run picked is ' + $Profile) }
     }
 
     # 4. is anything listening on the two loopback ports

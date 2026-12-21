@@ -51,6 +51,19 @@ Write-Host '  Telamisu setup' -ForegroundColor Cyan
 Write-Host '  a video studio that runs on this machine and nowhere else' -ForegroundColor DarkGray
 Write-Host ''
 
+# -Profile is the one answer that outlives this run: it goes into hub\profile.txt and is read back
+# at every start-up. A name the launcher does not recognise would be filed there and then ignored
+# quietly in favour of 'dedicated', so it is refused here - before anything is probed, asked or
+# written. The names are the launcher's own list, kept honest by install/selftest/profile-test.ps1.
+$ProfileAnswer = Resolve-ProfileAnswer -Raw $Profile
+if (-not $ProfileAnswer.ok) {
+    Write-Host ('  -Profile ' + $ProfileAnswer.why + '.') -ForegroundColor Yellow
+    Write-Host ('  the names it understands: ' + ((Get-KnownProfileName) -join ', ') + '  (or auto, which lets the probe decide from the card)') -ForegroundColor DarkGray
+    Write-Host '  Nothing on this machine changed.' -ForegroundColor DarkGray
+    exit 1
+}
+$Profile = $ProfileAnswer.name
+
 # ----------------------------------------------------------------- mode: verify
 if ($Verify) {
     Write-Host 'Checking an existing install. Nothing here changes anything.' -ForegroundColor Cyan
@@ -107,7 +120,7 @@ if ($Machine.gpu.note) { Write-Warn $Machine.gpu.note }
 if ($Machine.gpu_count -gt 1) { Write-Warn ('this machine has ' + $Machine.gpu_count + ' cards - one engine per card, so run one studio and leave the other to other work') }
 Write-Fact 'VRAM read by' $Machine.gpu.source 'DarkGray'
 $pick = Select-InstallProfile -Machine $Machine -Catalog $Catalog
-if ($Profile -ne 'auto') { $pick = @{ profile = $Profile; why = 'you named it with -Profile' } }
+if ($Profile -ne 'auto') { $pick = @{ profile = $Profile; why = $ProfileAnswer.why } }
 if ($pick.profile -eq 'too_small') {
     Write-Warn $pick.why
     if (-not $AllowSlow) {
@@ -163,12 +176,29 @@ if (-not $ModelsDir) {
     }
     if (@($driveItems).Count -gt 1) {
         $pickDrive = Select-FromList -Title ([string]$Catalog.disk.drive_question) -Items $driveItems -Key 'models_drive'
-        $letter = $(if (@($pickDrive).Count -gt 0) { [string](@($pickDrive)[0].id) } else { [string]$Machine.default_models_dir.Substring(0, 1) })
-        $ModelsDir = Read-Answer ('Folder on ' + $letter + ': for the model files') ($letter + ':\tela\models') 'models_dir'
+        # Which drive to name in the follow-up question: the one that was picked, or the letter of
+        # the folder we recommended. Read as text, because Substring(0,1) throws on an empty path and
+        # answers '\' for a network share - neither of which is a drive letter to ask about.
+        $letter = ''
+        if (@($pickDrive).Count -gt 0) { $letter = [string](@($pickDrive)[0].id) }
+        else {
+            $guess = (Get-PathQualifier -Path $Machine.default_models_dir).TrimEnd(':')
+            if ($guess.Length -eq 1) { $letter = $guess }
+        }
+        if ($letter) {
+            $ModelsDir = Read-Answer ('Folder on ' + $letter + ': for the model files') ($letter + ':\tela\models') 'models_dir'
+        } else {
+            $ModelsDir = Read-Answer 'Where should the model files live?' $Machine.default_models_dir 'models_dir'
+        }
     } else {
         Write-Say ('Best pick: ' + $Machine.default_models_dir) 'White'
         $ModelsDir = Read-Answer 'Where should the model files live?' $Machine.default_models_dir 'models_dir'
     }
+}
+# Nothing below can be priced without a folder, and on a machine whose drives could not be read the
+# answer can come back blank - say so in one line instead of letting an empty path wander downstream.
+if (-not [string]$ModelsDir) {
+    Stop-Install 'where the files go' 'no folder was given, and nothing on this machine could be read to suggest one.' 'What you need'
 }
 if (-not (Test-Path -LiteralPath $ModelsDir)) {
     if (Test-Yes ('Create ' + $ModelsDir + '?') $true 'mkmodels') {

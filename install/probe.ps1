@@ -384,6 +384,34 @@ function Get-TelaMachine {
     return $m
 }
 
+# The profile names hub\telamisu-server.ps1 will accept when the page starts. A name outside this
+# list is never written to hub\profile.txt: the launcher falls back to 'dedicated' without saying
+# so, and the person would have been told one thing by the installer and handed another at every
+# start-up. install/selftest/profile-test.ps1 reads the sidecar's own $script:ProfileNames line and
+# fails if the two lists ever drift apart. 'too_small' is deliberately absent - it is a stop sign
+# from Select-InstallProfile, not a budget anyone can boot.
+function Get-KnownProfileName {
+    return @('dedicated', 'lite', 'small')
+}
+
+function Test-KnownProfileName {
+    param([string]$Name)
+    return (@(Get-KnownProfileName) -contains (([string]$Name).Trim().ToLower()))
+}
+
+# What -Profile on the command line means, decided once so the answer cannot be half-checked: empty
+# or 'auto' lets the probe decide from the card, a known name is honoured exactly as typed, and
+# anything else comes back not ok with the reason in plain words. Silently carrying a made-up name
+# into hub\profile.txt is the failure this exists to stop - the launcher would fall back to
+# 'dedicated' at every start and never mention it.
+function Resolve-ProfileAnswer {
+    param([string]$Raw)
+    $n = (([string]$Raw).Trim().ToLower())
+    if ($n -eq '' -or $n -eq 'auto') { return @{ ok = $true; name = 'auto'; why = 'auto - the card decides' } }
+    if (Test-KnownProfileName -Name $n) { return @{ ok = $true; name = $n; why = 'you named it with -Profile' } }
+    return @{ ok = $false; name = $n; why = ('"' + $n + '" is not a profile this launcher can use') }
+}
+
 function Select-InstallProfile {
     <# The machine -> budget table from docs/BOOTSTRAP.md section 4, in one place so the
        installer, hub\profile.txt and docs/ENGINE.md can never tell three stories. #>
