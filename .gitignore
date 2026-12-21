@@ -28,6 +28,10 @@
 
 # --- local machine overrides (never commit your paths) ---
 tela-home.txt
+# the profile the bootstrap installer measured for this PC
+hub/profile.txt
+# bootstrap installer's own log, written next to the engine
+install-log.txt
 .env
 .env.*
 hub/config.local.ps1

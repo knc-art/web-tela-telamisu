@@ -99,7 +99,15 @@ Apache License 2.0. The Telamisu name and logo artwork are **not** part of that 
 
 ## A note on the engine
 
-Please do not open pull requests that add `tela.exe`, a model file or an installer script that
-downloads either. The engine is third-party software under the Business Source License 1.1;
-redistributing it, or a script whose purpose is to route around that, is not something this
-repository can accept. Pointing people at the engine's own page is fine and welcome.
+Please do not open pull requests that add `tela.exe`, a model file, or a copy of either. The engine
+is third-party software under the Business Source License 1.1 and its weights are gated on Hugging
+Face; redistributing them, or shipping a script whose purpose is to route around that, is not
+something this repository can accept.
+
+An installer that *asks* is a different thing and is welcome. It may run the engine's own installer
+or `tela pull` for you, as long as it prints the exact command first and waits for a yes; it may use
+the Hugging Face login already on your machine. What it must never do is host, mirror, bundle or
+proxy the engine or a weight file, or pipe a remote script into a shell without first showing where
+it came from. [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md) is the contract, and the file checks in
+[.github/workflows/ci.yml](.github/workflows/ci.yml) enforce the parts of it that can be enforced
+mechanically. Pointing people at the engine's own page is fine and welcome.

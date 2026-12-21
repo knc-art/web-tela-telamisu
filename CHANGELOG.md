@@ -7,6 +7,39 @@ All notable changes to Telamisu are documented here. The format follows
 The version number lives in [`VERSION`](VERSION) and is read by the sidecar at start-up, so a
 release bump is one line there plus a matching `vX.Y.Z` tag.
 
+## [Unreleased]
+
+The repository is private while the install path is being fixed. Nothing here is a release yet; the
+point of the list is that every item is a bug somebody could actually hit on a smaller machine.
+
+### Fixed
+
+- The sidecar now checks the three files the engine needs to boot — the FL2VA checkpoint, its
+  8-step LoRA and the text encoder named by the profile — *before* launching, and reports which one
+  is missing. Previously a missing file surfaced as a silent engine that never came back.
+- A third memory profile, `small` (7 GB VRAM / 12 GB RAM / 40 % / 4-bit text encoder), so a card
+  with 8–10 GB gets a budget deliberately below what it has. `dedicated`, `lite` and `small` are now
+  validated through one list; the four hand-written `dedicated | lite` checks that used to reject a
+  valid profile are gone.
+- The page's `PROFILES` numbers had drifted from the sidecar's (it showed 26/18 GiB and 80 %); they
+  now match `$Profiles` in `hub/telamisu-server.ps1`, so the preflight can no longer advertise a
+  budget the engine was never given.
+- New `hub/profile.txt`: one word, read by both the launcher and the sidecar, so the right profile
+  for the machine is chosen once and nobody has to remember an environment variable. `hub/telamisu.bat`
+  no longer forces `dedicated` over it. The file is ignored by git — it describes the machine.
+
+### Docs
+
+- `docs/INSTALL.md`: the FL2VA checkpoint and LoRA are labelled as boot-required rather than an
+  optional mode (+21.4 GB), there is a section for 8 GB cards with the engine's own measured peaks
+  (7.43 GiB on an RTX 4090, 7.30 GiB on an RTX 3090) and a note that `preload_codecs degraded to
+  disk` is a normal start, and a section on copying an existing `models` folder to a second PC
+  instead of downloading ~48 GB again.
+- `docs/ENGINE.md`: the `small` profile, and the order the default profile is resolved in.
+- `CONTRIBUTING.md`: says what an installer here is allowed to do (run the engine's own installer
+  with your yes on the command line) and what it never may (host, mirror or proxy the engine or a
+  weight). `docs/BOOTSTRAP.md` is the design behind that.
+
 ## [1.0.1] - 2026-12-21
 
 A documentation release: no behaviour changed, only the version strings moved with the tag. The gap
