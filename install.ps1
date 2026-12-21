@@ -71,7 +71,9 @@ if ($Verify) {
     $prof = $Profile
     if ($prof -eq 'auto') { $prof = (Select-InstallProfile -Machine $Machine -Catalog $Catalog).profile }
     $mdir = $ModelsDir
+    if (-not $mdir) { $mdir = $Machine.recorded_models_dir }
     if (-not $mdir) { $mdir = $Machine.default_models_dir }
+    Write-Host ('  models folder: ' + $mdir + $(if ($Machine.recorded_models_dir -and -not $ModelsDir) { '   (where the last run put them)' } else { '' })) -ForegroundColor DarkGray
     $bad = Show-VerifyReport -Rows (Get-VerifyReport -Machine $Machine -Catalog $Catalog -ModelsDir $mdir -Profile $prof -RepoRoot $RepoRoot)
     if ($bad -eq 0) { Write-Host 'Looks good.' -ForegroundColor Green; exit 0 }
     Write-Host ($bad.ToString() + ' thing(s) need attention. The manual guide: docs\INSTALL.md') -ForegroundColor Yellow
@@ -82,7 +84,8 @@ if ($Verify) {
 # -------------------------------------------------------------- mode: uninstall
 if ($Uninstall) {
     $Machine = Get-TelaMachine -RepoRoot $RepoRoot -Catalog $Catalog
-    $mdir = $ModelsDir; if (-not $mdir) { $mdir = $Machine.default_models_dir }
+    $mdir = $ModelsDir; if (-not $mdir) { $mdir = $Machine.recorded_models_dir }
+    if (-not $mdir) { $mdir = $Machine.default_models_dir }
     Remove-InstallerFootprint -RepoRoot $RepoRoot -ModelsDir $mdir -SpillDir (Get-SpillDir -ModelsDir $mdir)
     exit 0
 }
@@ -93,7 +96,8 @@ Write-Say 'What this will change on this machine:' 'White'
 Write-Host '    1  the engine (tela) - if it is not here yet, its own installer from its own site'
 Write-Host '    2  ffmpeg - if missing, through winget, the package manager already in Windows'
 Write-Host '    3  model files in a folder you pick, downloaded by this PC from Hugging Face'
-Write-Host '    4  one small text file, hub\profile.txt, telling the launcher which memory budgets to use'
+Write-Host '    4  two or three small text files in this folder, telling the launcher which memory'
+Write-Host '       budgets to use and where the model files are - all git-ignored, none of them shared'
 Write-Host '    5  a log of everything this installer did, in install-log.txt'
 Write-Say 'What it will never do:' 'White'
 Write-Host '    -  no administrator rights, no service, no scheduled task, no firewall rule'
@@ -158,6 +162,14 @@ foreach ($d in $Machine.disks) {
     Write-Fact ('drive ' + $d.letter) ($d.free_gb.ToString() + ' GB free of ' + $d.total_gb.ToString() + '   ' + $tag)
 }
 if ($Machine.default_models_note) { Write-Say $Machine.default_models_note 'DarkGray' }
+if (-not $ModelsDir -and $Machine.recorded_models_dir) {
+    # This machine answered the question once and the answer was written down, so that folder is the
+    # default: pressing Enter keeps the folder that already holds the weights. The drives are still
+    # listed above for anyone who wants to move them, but asking which drive again would invite a
+    # second answer, and a second answer silently leaves 60 GB of files on the old one.
+    Write-Say ('the last run put the model files in ' + $Machine.recorded_models_dir) 'White'
+    $ModelsDir = Read-Answer 'Where should the model files live? (Enter keeps that folder)' $Machine.recorded_models_dir 'models_dir'
+}
 if (-not $ModelsDir) {
     # The drives are on the screen above, so the question is which one, not what to type. The
     # recommendation is only that: any drive can be picked, and the warnings below are printed
@@ -416,6 +428,17 @@ if ($Machine.engine.found) {
             Write-Say ('tela-home.txt  ->  ' + $Machine.engine.home) 'Green'
         }
     }
+}
+# The launcher and the sidecar look for the weights in one place each; this line is how both learn
+# where you put them. Without it a library on a second drive reads as empty on the next start, and
+# the page offers nothing while 60 GB sit one drive away. Read back by the next run, by -Verify, by
+# hub\telamisu.bat and by hub\telamisu-server.ps1 - the same habit as tela-home.txt.
+$mdirNote = Join-Path $RepoRoot 'models-dir.txt'
+if ($DryRun) {
+    Write-Say ('(dry run) would write models-dir.txt with ' + $ModelsDir) 'DarkGray'
+} else {
+    Set-Content -LiteralPath $mdirNote -Value $ModelsDir -Encoding ASCII
+    Write-Say ('models-dir.txt  ->  ' + $ModelsDir) 'Green'
 }
 Write-Say ('spill folder the engine will use: ' + $Plan.spill) 'DarkGray'
 

@@ -76,6 +76,8 @@ Everything is optional; the defaults are what this project runs on.
 | Variable | Read by | Meaning |
 |---|---|---|
 | `TELA_HOME` | launcher, sidecar | folder holding `bin\tela.exe` plus `models\`, `output\`, `spill\`, `uploads\`, `logs\`. Probe order: env → `<repo>\tela-home.txt` → `%USERPROFILE%\tela` → `%LOCALAPPDATA%\tela` → `C:\tela` |
+| `TELA_MODELS` | launcher, sidecar | where the weight files live. Order: env → `<repo>\models-dir.txt` → `<TELA_HOME>\models`. `install.bat` writes that one-line note from the drive you picked, so weights kept on a second drive are found on every start |
+| `TELA_SPILL_DIR` | launcher, sidecar | scratch a render writes. Defaults to `spill` beside the weights, so a long render fills the drive you chose for them |
 | `HUB_PORT` / `TELAMISU_PORT` | launcher, sidecar | port for the page (default `8796`). The page also accepts `?port=` and remembers it |
 | `HUB_PROFILE` | launcher | `dedicated` (default) or `lite` |
 | `COMFY_HOME` | sidecar | ComfyUI root for the still-image modes (default `%USERPROFILE%\ComfyUI_windows_portable`) |
@@ -83,7 +85,7 @@ Everything is optional; the defaults are what this project runs on.
 | `FFMPEG_HOME` | sidecar | folder with `ffmpeg.exe` / `ffprobe.exe`, if they are not on `PATH` |
 
 Engine-side settings the launcher passes on (`TELA_MODELS`, `TELA_OUTPUT_DIR`, `TELA_SPILL_DIR`,
-`TELA_UPLOAD_DIR`) are derived from `TELA_HOME` — set them yourself only if you want the data
+`TELA_UPLOAD_DIR`) are derived from `TELA_HOME` and from where the weights ended up — set them yourself only if you want the data
 somewhere else.
 
 ## Repository layout

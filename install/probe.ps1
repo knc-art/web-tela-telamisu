@@ -241,6 +241,30 @@ function Get-DriveFree {
     }
 }
 
+function Read-ModelsDirNote {
+    <# The models folder a previous run of this installer wrote down, or '' when there is no such
+       note. One line, git-ignored, the same habit as tela-home.txt: the question about where the
+       weights go gets asked once, and every reader afterwards - this installer, -Verify, -Uninstall,
+       the launcher and the sidecar - then looks in the folder that answer named. A note pointing at a
+       folder that is not there right now (a drive that moved, a share not mounted yet) is reported
+       and then ignored: the fallback is the folder a machine that was never asked would use anyway. #>
+    param([string]$RepoRoot, [switch]$Quiet)
+    if (-not $RepoRoot) { return '' }
+    $note = Join-Path $RepoRoot 'models-dir.txt'
+    if (-not (Test-Path -LiteralPath $note)) { return '' }
+    $line = ''
+    try { $line = ((Get-Content -LiteralPath $note -TotalCount 1) -as [string]).Trim().Trim('"') } catch { $line = '' }
+    if (-not $line) {
+        if (-not $Quiet) { Add-ProbeError ('models-dir.txt is empty, so the models folder from the last run could not be read (' + $note + ')') }
+        return ''
+    }
+    if (-not (Test-Path -LiteralPath $line)) {
+        if (-not $Quiet) { Add-ProbeError ('models-dir.txt points at ' + $line + ', which is not there right now - falling back to the models folder inside the engine folder') }
+        return ''
+    }
+    return $line
+}
+
 function Find-Engine {
     <# Engine home, in the same order the launcher probes, so the installer and the
        page can never disagree about which tela.exe they mean. #>
@@ -375,7 +399,15 @@ function Get-TelaMachine {
     $m.default_models_dir = $def.dir
     $m.default_models_letter = $def.letter
     $m.default_models_note = $def.note
-    $m.inventory = Get-ModelsInventory -ModelsDir $def.dir -Catalog $Catalog
+    # A previous run asked where the weights go and wrote the answer down. That folder, not the one
+    # measured today, is the one holding this machine's files - so it is the folder to take stock of
+    # and the folder to offer first. The measured suggestion is still printed, and still used when
+    # there is no note (a first install, or a drive that is not plugged in right now).
+    $noted = Read-ModelsDirNote -RepoRoot $RepoRoot
+    $m.recorded_models_dir = $noted
+    $look = $def.dir
+    if ($noted) { $look = $noted }
+    $m.inventory = Get-ModelsInventory -ModelsDir $look -Catalog $Catalog
     $vram = 0
     foreach ($c in @($m.gpu.cards)) { if ([int]$c.vram_mb -gt $vram) { $vram = [int]$c.vram_mb } }
     $m.vram_gb = [math]::Round(($vram / 1024), 1)

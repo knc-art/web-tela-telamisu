@@ -71,13 +71,18 @@ function Get-PathQualifier {
 }
 
 function Get-SpillDir {
-    <# The engine's scratch folder, always on the drive the weights live on: spill written to a
-       second drive, or over a stick, is what makes a render crawl. Text only - nothing here
-       creates anything, and the plan is priced before any folder exists. #>
+    <# The engine's scratch folder, sitting beside the weights: spill written to a second drive, or
+       over a stick, is what makes a render crawl. Beside them, and not in a folder of its own at the
+       drive root, because that is where the launcher looks - hub\telamisu.bat and
+       hub\telamisu-server.ps1 both put scratch next to the models folder, so the path printed on the
+       plan is the path the engine is actually given. On the default layout (weights inside the engine
+       folder) that is still <TELA_HOME>\spill, the folder this app has always used. Text only -
+       nothing here creates anything, and the plan is priced before any folder exists. #>
     param([string]$ModelsDir)
-    $q = Get-PathQualifier -Path $ModelsDir
-    if (-not $q) { return (Join-PlainPath -Dir $ModelsDir -Sub 'tela-spill') }
-    return ($q + '\tela-spill')
+    $parent = ''
+    try { $parent = [string](Split-Path -Parent $ModelsDir) } catch { $parent = '' }
+    if (-not $parent) { return (Join-PlainPath -Dir $ModelsDir -Sub 'spill') }
+    return (Join-PlainPath -Dir $parent -Sub 'spill')
 }
 
 function New-InstallPlan {

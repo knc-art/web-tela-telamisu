@@ -38,6 +38,12 @@ Telamisu finds it through `TELA_HOME`, an optional one-line `tela-home.txt` at t
 probing `%USERPROFILE%\tela`, `%LOCALAPPDATA%\tela` and `C:\tela`. If none of that contains
 `bin\tela.exe`, the sidecar still starts and the page says what is missing — that behaviour is
 intentional, so a fresh checkout is diagnosable rather than mysteriously blank.
+The weights folder resolves the same way, in the same order, in the launcher and the sidecar:
+`TELA_MODELS`, then a one-line `models-dir.txt` at the repo root (also git-ignored, written by
+`install.bat` from the drive you chose), then `<TELA_HOME>\models`. The note counts only while the
+folder exists, so unplugging the drive it points at falls back to `<TELA_HOME>\models` rather than
+showing an empty library. Render scratch defaults to `spill` beside the weights, so a long render
+fills the drive you picked for them; `TELA_SPILL_DIR` overrides it.
 
 ## What the sidecar actually runs
 

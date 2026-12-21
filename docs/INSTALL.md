@@ -477,6 +477,7 @@ The log file is `%LOCALAPPDATA%\tela\logs\telamisu-hub.log`.
 | Render fails around 90 % with a write error | disk full — spill files are greedy | free 20 GB; delete old `spill\` contents when nothing is rendering |
 | Upscale refuses your `.mov` / `.webm` | no ffmpeg | step 2 |
 | Everything says "missing" on a machine that clearly has it | the folder is on a drive that moved, or a `tela-home.txt` points at an old path | step 5 |
+| The page lists no models although the weight files are on disk | the weights live on another drive and `models-dir.txt` is missing, empty, or points at a drive that is not plugged in | write the folder into `models-dir.txt` at the repo root, or set `TELA_MODELS`, then relaunch — step 5 |
 | A second launch opens a page that seems frozen | you are looking at an old tab of a stopped sidecar | close the tab, run `telamisu.bat`, open a fresh tab |
 | PowerShell: "cannot load file because running scripts is disabled" | execution policy | step 6 |
 | Antivirus quarantined `tela.exe` | false positive on an unsigned binary | restore it and exclude the folder; if you cannot verify the download, re-download from the releases page |

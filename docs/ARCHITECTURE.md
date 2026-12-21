@@ -95,6 +95,14 @@ Nothing in the code knows a drive letter. `$TelaHome` resolves in this order:
 2. `tela-home.txt` at the repo root (one line, git-ignored — the per-machine escape hatch)
 3. the first of `%USERPROFILE%\tela`, `%LOCALAPPDATA%\tela`, `C:\tela` that contains `bin\tela.exe`
 4. `%USERPROFILE%\tela` as a fallback, so the page can still start and *report* the miss
+`$ModelsDir` and the render scratch folder resolve the same way, in the same order on both sides:
+`TELA_MODELS`, then a one-line `models-dir.txt` at the repo root while that folder exists, then
+`<TELA_HOME>\models`. `install.bat` writes that note from the drive it was told to use, which is how
+weights kept on a second drive are found at every start instead of looking like an empty library; a
+note naming a folder that is not there falls through to the default rather than reporting nothing.
+Scratch defaults to `spill` beside the weights, so a render fills the drive chosen for them, and
+`TELA_SPILL_DIR` overrides it. `install/selftest/path-handoff-test.ps1` runs the launcher and the
+sidecar's own shipped lines over seven machines and fails the moment the two disagree.
 
 The resolved values are published on `/healthz` (`home`, `models_dir`, `output_dir`, `spill_dir`,
 `uploads_dir`, `logs_dir`, `ffmpeg`, `comfy`, `version`) and the page renders every path it shows

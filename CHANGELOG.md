@@ -35,6 +35,11 @@ point of the list is that every item is a bug somebody could actually hit on a s
   it.
 - The installer writes the machine's profile to `hub/profile.txt`, so the launcher starts with budgets
   that fit this PC instead of the default.
+- **The drive you picked is remembered.** `install.bat` writes the weights folder to a one-line
+  `models-dir.txt` at the repo root — plain text, machine-local, git-ignored, the
+  `tela-home.txt` habit — and the probe, the launcher and the sidecar all read it back. A
+  second run offers the same folder again instead of defaulting back to `C:`, and a library that lives
+  on another drive is found there on every start.
 - **You pick the drive.** One function picks the default it offers: the biggest fast disk with 120 GB
   or more free, failing that the fastest disk that still has room for the weights with the shortfall
   named out loud, failing that the biggest fixed disk with a warning about spinning disks — and the
@@ -103,6 +108,20 @@ The limits are listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
 
 ### Fixed
 
+- **Weights on a second drive looked like an empty library.** The installer asked where the model files
+  should live and put them there, while the launcher and the sidecar only ever looked in `models` inside
+  the engine folder — so a library on `E:` was invisible and the page had nothing to offer.
+  That answer is now recorded once, in a git-ignored one-line `models-dir.txt` at the repo root, and read
+  back in the same order by the probe (to offer it again), the launcher and the sidecar: a `TELA_MODELS`
+  set in the shell, then the note while the folder actually exists, then `<TELA_HOME>\models`. A note left
+  by a drive that has moved on falls back instead of reporting an empty folder, `install.bat` no longer
+  overwrites a `TELA_MODELS` you had already set, and `-Uninstall` deletes the note with the rest of the
+  footprint. Render scratch follows the weights everywhere now: the spill folder on the plan, the one the
+  launcher makes and the one the sidecar hands to the engine are the same folder, so the free space a
+  person agreed to is the free space that gets used.
+  `install/selftest/path-handoff-test.ps1` runs the launcher's and the sidecar's own shipped lines over
+  seven pretend machines (no note, a plain note, a quoted one, an empty one, a dead one, `TELA_MODELS`
+  preset, `TELA_SPILL_DIR` preset) and goes red the moment the two readers disagree.
 - **A second run asked the engine to download files it already had.** With every weight already on disk,
   the plan still queued the engine's own `pull` tier, so a re-run printed a download command for files
   sitting right there and asked *Run those now?* over nothing - the one thing this installer promises not

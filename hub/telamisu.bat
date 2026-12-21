@@ -14,8 +14,9 @@ rem    HUB_PROFILE   dedicated | lite | small   (default: hub\profile.txt, else 
 rem    COMFY_HOME    ComfyUI root, only the still-image modes need it
 rem    FFMPEG_HOME   folder holding ffmpeg.exe and ffprobe.exe, or keep them on PATH
 rem
-rem  Two one-line files can carry machine choices instead of environment variables:
+rem  Three one-line files can carry machine choices instead of environment variables:
 rem    tela-home.txt   (repo root) - which folder holds bin\tela.exe
+rem    models-dir.txt  (repo root) - where the bootstrap installer put the weights
 rem    profile.txt     (this folder) - line 1: dedicated | lite | small
 rem                                    line 2: which video model to boot, w4a8 | int8
 rem ---------------------------------------------------------------------------
@@ -39,11 +40,26 @@ if not defined TELA_HOME if exist "C:\tela\bin\tela.exe" set "TELA_HOME=C:\tela"
 if not defined TELA_HOME set "TELA_HOME=%USERPROFILE%\tela"
 
 rem --- working data lives under the engine folder, never in the repo ---------
-for %%d in (output spill uploads logs) do if not exist "%TELA_HOME%\%%d" mkdir "%TELA_HOME%\%%d" 2>nul
-set "TELA_MODELS=%TELA_HOME%\models"
+rem Where the weights are: the bootstrap installer records the drive you picked in a one-line
+rem models-dir.txt next to tela-home.txt. Same order as the sidecar: a TELA_MODELS set in the shell,
+rem then that note while the folder is actually there, then <TELA_HOME>\models, which is all any
+rem machine without the note has.
+set "MODELS_NOTE="
+if exist "%HERE%..\models-dir.txt" set /p MODELS_NOTE=<"%HERE%..\models-dir.txt"
+if defined MODELS_NOTE set "MODELS_NOTE=%MODELS_NOTE:"=%"
+rem obeyed only while the folder is really there, so a note left by a drive that moved cannot make
+rem the page look empty - the same rule the sidecar uses.
+if not defined TELA_MODELS if defined MODELS_NOTE if exist "%MODELS_NOTE%\" set "TELA_MODELS=%MODELS_NOTE%"
+if not defined TELA_MODELS set "TELA_MODELS=%TELA_HOME%\models"
+rem Scratch sits beside the weights, so a long render fills the drive you chose and not the one the
+rem installer warned you about. With no note the parent is the engine folder, so this is unchanged.
+set "MODELS_ROOT=%TELA_MODELS%"
+for %%p in ("%MODELS_ROOT%\..") do set "MODELS_ROOT=%%~fp"
+if not defined TELA_SPILL_DIR set "TELA_SPILL_DIR=%MODELS_ROOT%\spill"
 set "TELA_OUTPUT_DIR=%TELA_HOME%\output"
-set "TELA_SPILL_DIR=%TELA_HOME%\spill"
 set "TELA_UPLOAD_DIR=%TELA_HOME%\uploads"
+for %%d in (output uploads logs) do if not exist "%TELA_HOME%\%%d" mkdir "%TELA_HOME%\%%d" 2>nul
+if not exist "%TELA_SPILL_DIR%" mkdir "%TELA_SPILL_DIR%" 2>nul
 
 rem --- already running? then do not start a second one -----------------------
 curl.exe -s -f -o nul -m 2 "http://127.0.0.1:%HUB_PORT%/healthz" 2>nul

@@ -181,9 +181,41 @@ $WebuiDir   = Join-Path $TelaHome 'webui'
 $SidecarDir = if ([string]::IsNullOrWhiteSpace($PSScriptRoot)) { $WebuiDir } else { $PSScriptRoot }
 $LogsDir    = Join-Path $TelaHome 'logs'
 $BinExe     = Join-Path $TelaHome 'bin\tela.exe'
-$ModelsDir  = Join-Path $TelaHome 'models'
 $OutputDir  = Join-Path $TelaHome 'output'
-$SpillDir   = Join-Path $TelaHome 'spill'
+
+# Where the weights live. The bootstrap installer asks one question about this - on most machines the
+# drive with 120 GB free is not C: - and writes the answer to a one-line models-dir.txt next to
+# tela-home.txt. Without that note nothing here behaves differently: the folder is <TELA_HOME>\models,
+# the same path this file has always used. Order: TELA_MODELS (the launcher sets it, or you do), then
+# models-dir.txt while that folder is actually there, then <TELA_HOME>\models. A note pointing at a
+# folder that is not there right now - a drive that moved, a share not mounted yet - is ignored rather
+# than obeyed: the page would otherwise report an empty library while the real one sits one drive away.
+function Resolve-ModelsDir {
+  if (-not [string]::IsNullOrWhiteSpace($env:TELA_MODELS)) { return $env:TELA_MODELS.Trim().Trim('"') }
+  if ($PSScriptRoot) {
+    $note = Join-Path (Split-Path -Parent $PSScriptRoot) 'models-dir.txt'
+    if (Test-Path -LiteralPath $note) {
+      $t = ''
+      try { $t = ((Get-Content -LiteralPath $note -TotalCount 1) -as [string]).Trim().Trim('"') } catch { $t = '' }
+      if ($t -and (Test-Path -LiteralPath $t)) { return $t }
+    }
+  }
+  return (Join-Path $TelaHome 'models')
+}
+$ModelsDir  = Resolve-ModelsDir
+# Scratch space sits BESIDE the weights rather than beside the engine, because the installer promises
+# the drive you picked keeps both: a render that needs room should not fill the system drive you were
+# warned about. On the default layout the parent of <TELA_HOME>\models is <TELA_HOME>, so this is the
+# same folder as before and nothing moves on an existing machine.
+$ModelsParent = ''
+try { $ModelsParent = [string](Split-Path -Parent $ModelsDir) } catch { $ModelsParent = '' }
+$SpillDir   = if (-not [string]::IsNullOrWhiteSpace($env:TELA_SPILL_DIR)) {
+  $env:TELA_SPILL_DIR.Trim().Trim('"')
+} elseif ($ModelsParent) {
+  Join-Path $ModelsParent 'spill'
+} else {
+  Join-Path $TelaHome 'spill'
+}
 $UploadDir  = Join-Path $TelaHome 'uploads'   # what the Upscale studio drops / picks / uploads
 
 $StderrLog  = Join-Path $LogsDir 'serve-stderr.log'

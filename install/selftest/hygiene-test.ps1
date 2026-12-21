@@ -276,7 +276,7 @@ Check '.gitignore was readable' ($Ignore.Count -ge 20) ($Ignore.Count.ToString()
 foreach ($need in @('/models/', '/output/', '/spill/', '/uploads/', '/downloads/', '/bin/', '/logs/')) {
     Check ('  ' + $need + ' is ignored') ($Ignore -contains $need) ''
 }
-foreach ($need in @('hub/profile.txt', 'tela-home.txt', 'install-log.txt', '*.safetensors', '*.exe', '*.log', '.env')) {
+foreach ($need in @('hub/profile.txt', 'tela-home.txt', 'models-dir.txt', 'install-log.txt', '*.safetensors', '*.exe', '*.log', '.env')) {
     Check ('  ' + $need + ' is ignored') ($Ignore -contains $need) ''
 }
 $unguarded = @($DataDirs | Where-Object { $Ignore -notcontains ('/' + $_ + '/') -and $Ignore -notcontains ($_ + '/') })

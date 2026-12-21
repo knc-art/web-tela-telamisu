@@ -126,7 +126,7 @@ $d5 = Get-DriveFree -Path 'relative\models' -Disks $disks
 Check 'a path with no drive letter is admitted' ((-not $d5.ok) -and $d5.note -like '*no drive letter*') $d5.note
 
 T ''
-T '== the spill folder stays where the weights are =='
+T '== the spill folder sits beside the weights, where the launcher looks =='
 function New-Machine($disks) {
     @{ catalog = $cat; disks = $disks; vram_gb = 24; gpu_count = 1
        gpu = @{ cards = @(@{ name = 'a test card'; vram_mb = 24576; driver = '0.0.0' }) }
@@ -136,14 +136,14 @@ function New-Machine($disks) {
 $goals = @($cat.goals | Where-Object { $_.id -eq 'video' })
 $mach = New-Machine @( (D 'D' 900 1905 'nvme' $true), (D 'C' 300 1905 'ssd' $true) )
 $plan = New-InstallPlan -Machine $mach -Catalog $cat -Goals $goals -ProfileName 'dedicated' -ModelsDir 'D:\tela\models' -VideoModel 'light'
-Check 'spill lands on the drive the models live on' ($plan.spill -eq 'D:\tela-spill') $plan.spill
+Check 'spill lands on the drive the models live on' ($plan.spill -eq 'D:\tela\spill') $plan.spill
 Check 'never on the system drive behind their back' ($plan.spill -notlike 'C:\*') $plan.spill
 Check 'the plan prices what it has to fetch' ($plan.fetch_gb -gt 0) $plan.fetch_gb
 $root = New-InstallPlan -Machine $mach -Catalog $cat -Goals $goals -ProfileName 'dedicated' -ModelsDir 'D:\' -VideoModel 'light'
 Check 'a models folder that is a whole drive is noticed' ((@($root.notes) -join ' ') -like '*whole drive*') ((@($root.notes) -join ' '))
-Check 'and the spill folder is not filed under ..\ ' ($root.spill -notlike '*..*' -and $root.spill -eq 'D:\tela-spill') $root.spill
+Check 'and the spill folder is not filed under ..\ ' ($root.spill -notlike '*..*' -and $root.spill -eq 'D:\spill') $root.spill
 $rel = New-InstallPlan -Machine $mach -Catalog $cat -Goals $goals -ProfileName 'dedicated' -ModelsDir 'models-here' -VideoModel 'light'
-Check 'a folder with no drive letter keeps spill beside it' ($rel.spill -eq 'models-here\tela-spill') $rel.spill
+Check 'a folder with no drive letter keeps spill beside it' ($rel.spill -eq 'models-here\spill') $rel.spill
 Check 'and the plan says the drive is whichever it turns out to be' ((@($rel.notes) -join ' ') -like '*no drive letter*') ((@($rel.notes) -join ' '))
 
 T ''

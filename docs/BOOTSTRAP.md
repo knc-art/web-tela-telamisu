@@ -227,7 +227,14 @@ settled and the design has no open questions left in it.
   warned about because the spill files make a spinning disk the bottleneck. Nothing is ever refused
   for being slow or tight — the installer recommends, warns, and then does what the person answered.
   Spill goes on the same drive as the models, one test byte is written into the chosen folder before
-  anything downloads, and the choice is written down once instead of being re-derived every run.
+  anything downloads, and the choice is written down once instead of being re-derived every run. The
+  answer itself is recorded the same way the engine folder is: a one-line `models-dir.txt` at the repo
+  root, git-ignored, read back by the probe (so a second run offers the folder again), by the launcher
+  and by the sidecar (so weights on a second drive are found there instead of reported missing). It is
+  obeyed only while that folder exists, so a note left by a drive that has moved on falls back to
+  `<TELA_HOME>\models` rather than presenting an empty library. Scratch follows the weights: `spill`
+  sits beside them, which is one rule now — stated once in the plan and obeyed unchanged by
+  the launcher and the sidecar.
 - **Fixes first, installer second,** in this repository, as separate commits (§6). The installer sits
   on top of code that already tells the truth about missing files.
 - **ComfyUI is detect-only.** Two still-image buttons want it. The installer finds it if it is there,
@@ -249,12 +256,12 @@ Most of what follows is re-runnable in under half a minute, by anybody, on a mac
 
     powershell -NoProfile -ExecutionPolicy Bypass -File install\selftest\run.ps1
 
-Twelve scripts, 396 checks, that build a fake models folder, a fake `profile.txt`, a person who types
+Thirteen scripts, 451 checks, that build a fake models folder, a fake `profile.txt`, a person who types
 scripted answers, a machine with drives it does not have (a SATA SSD, a spinning backup disk, a USB
 stick, a network share), a downloader that writes a file of a chosen size, a stand-in program that
 warns on stderr while doing its job perfectly, and a second copy of the whole install run against that
 pretend network, all under `%TEMP%`: no engine, no card, no download,
-nothing of yours touched. Two of the twelve need no fake machine at all. One reads the weight names out
+nothing of yours touched. Two of the thirteen need no fake machine at all. One reads the weight names out
 of `install/catalog.json` and out of `hub/telamisu-server.ps1` and fails if those two lists ever stop
 being the same list. The other takes §8's "CI rules by hand" bullet, reads those rules out of
 `.github/workflows/ci.yml` while it runs, and applies them to this checkout — so those rules get
