@@ -228,16 +228,23 @@ present through winget), with `-Yes -DryRun`:
 - every step from 0 to the plan prints, in order, in plain English, and the run exits 0;
 - the card is read from `nvidia-smi`, the profile chosen from the measured VRAM and RAM, and
   `-Profile small` on that same box produces the int4 text encoder instead of the int8 one;
-- the file list follows the ticked goals (4 boot files, 25.28 GB text encoder, 21 GB Ref2VA when
-  *video* is ticked, nothing for stills when they are not), and the drive line says what will be
-  free afterwards;
+- the file list follows the ticked goals (4 boot files, the 25.3 GB text encoder, the 19.5 GB Ref2VA
+  when *video* is ticked, nothing for stills when they are not), and the drive line says what will be
+  free afterwards; files that are disabled, or that only the engine can name, are left out of the
+  total instead of inflating it;
 - the engine's installer line is printed and **not** run under `-DryRun`; declining a consented
   command prints the line and keeps going;
 - `-Verify` reports each check and exits 2 with the manual guide named; `-Uninstall` lists only what
   this installer wrote and deletes nothing without a typed `y`;
-- nothing under `-DryRun` touches the disk — checked by comparing the tree before and after;
+- a `-DryRun` run leaves no folder behind — the models folder it offered to create was not created —
+  and writes one file, its own `install-log.txt`, which git ignores;
 - all six scripts parse under PowerShell 5.1, `catalog.json` parses as JSON, and the CI path and
-  credential patterns find nothing in any of them.
+  credential patterns find nothing in any of them;
+- the sizes and addresses in `catalog.json` were read from Hugging Face on 2026-12-20 by asking each
+  URL for one byte and reading the length back: all ten addresses answer, and the real lengths match
+  the catalog to within 1 %. That check is also how the one wrong path was found — the int4 Ref2VA
+  file sits under `dit/` in its repository, not where the first draft said. The 3 % size tolerance
+  stays, because a length still proves nothing about the contents.
 
 Not proven, and claimed nowhere:
 
@@ -246,6 +253,6 @@ Not proven, and claimed nowhere:
   executed here, which is exactly why `catalog.json` is the fallback and the scrape is best-effort;
 - nothing has run on a 6–10 GB card, so `small` is arithmetic from the docs, not a measurement;
 - the int4 DiT (`ref2va.int4`) is listed and disabled: the launcher passes `--quant dit=int8`
-  hard-coded, so pointing at an int4 DiT would lie about what is loaded;
-- catalog sizes are copied from the docs and the engine's own pages, not read off Hugging Face, so
-  they are within a few percent, and the 3 % tolerance exists because of that.
+  hard-coded, so pointing at an int4 DiT would lie about what is loaded. The same repository also
+  carries an int4 copy of the boot checkpoint, 11 GB against 19.5, which is the first thing worth
+  trying on a small card once that quant choice becomes a setting.

@@ -106,7 +106,6 @@ function New-InstallPlan {
             gated = [bool]$f.gated
             discover = [bool]$f.discover_from_engine
         }
-        $p.total_gb += $gb
         $known = @($EngineTruth.tiers)
         if ($row.discover) {
             $row.route = 'engine'
@@ -116,6 +115,12 @@ function New-InstallPlan {
             $row.route = 'none'; $row.state = 'not used'; $row.gb = 0
         } elseif ($row.tier -and $Machine.engine.found -and ($known.Count -eq 0 -or $known -contains $row.tier)) {
             $row.route = 'pull'
+        }
+        if ($row.route -eq 'direct' -and (-not $f.hf_repo -or -not $f.hf_path)) {
+            # named in the catalog but with no address we have checked - never pretend otherwise
+            $row.route = 'none'
+            $row.state = 'not fetched'
+            $row.note = 'no verified download address in the catalog. ' + [string]$f.note
         }
         $hit = @($inv.present | Where-Object { $_.id -eq $f.id })
         $bad = @($inv.wrong_size | Where-Object { $_.id -eq $f.id })
@@ -129,6 +134,11 @@ function New-InstallPlan {
             }
         }
         if ($row.state -in @('to fetch', 'wrong size')) { $p.fetch_gb += [double]$f.approx_gb }
+        # the total is what THIS setup needs, so a file that is not used or cannot be
+        # fetched from here is counted out of it - the sum must not lie about the cost
+        if ($row.state -notin @('not used', 'not fetched')) {
+            if ($row.state -eq 'already here') { $p.total_gb += $row.gb } else { $p.total_gb += $gb }
+        }
         if ($row.route -eq 'pull' -and $p.pull -notcontains $row.tier) { $p.pull += $row.tier }
         if ($row.route -eq 'direct' -and $row.state -in @('to fetch', 'wrong size')) { $p.direct += $row }
         $p.files += $row

@@ -37,6 +37,11 @@ a 6–10 GB card. The limits are listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md
 
 ### Fixed
 
+- The installer's file list was checked against Hugging Face rather than trusted from the docs: the
+  4-bit Ref2VA path was wrong (its files live under `dit/`), three sizes were a few percent out, and
+  one plan total counted files it never intended to fetch — the same screen advertised 95.6 GB while
+  asking for 80.8 GB. Disabled files and files only the engine can name now stay out of the total.
+
 - The sidecar now checks the three files the engine needs to boot — the FL2VA checkpoint, its
   8-step LoRA and the text encoder named by the profile — *before* launching, and reports which one
   is missing. Previously a missing file surfaced as a silent engine that never came back.

@@ -74,7 +74,14 @@ function Update-PullCommands {
 function Start-DirectDownload {
     param($Row, $Catalog, [string]$ModelsDir)
     $url = Resolve-HfUrl -Row $Row -Catalog $Catalog
-    if (-not $url) { Write-Warn ('no direct link for ' + $Row.id + ' - get it from ' + $Row.note); return $false }
+    if (-not $url) {
+        $cf = $null
+        foreach ($x in @($Catalog.files)) { if ($x.id -eq $Row.id) { $cf = $x } }
+        $where = 'the page named in install/catalog.json'
+        if ($cf -and $cf.url) { $where = [string]$cf.url }
+        Write-Warn ('no verified download address for ' + $Row.label + ', so nothing was fetched. Its page: ' + $where)
+        return $false
+    }
     $dest = $Row.path
     $dir  = Split-Path -Parent $dest
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }

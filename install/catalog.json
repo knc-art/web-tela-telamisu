@@ -3,7 +3,7 @@
   "catalog_date": "2026-12-20",
   "purpose": "FALLBACK MANIFEST. When tela.exe is present the installer asks the engine instead of trusting this file: `tela pull --help` for the tiers it can fetch, `tela doctor --json` for what it can see, and a directory scan of the models folder for what is already there. This catalog exists for the one moment when the engine is not installed yet and we still have to tell the user what it is going to cost them.",
   "honesty": [
-    "approx_gb values are rounded from the vendor pages, not measured hashes. Nothing here is a checksum.",
+    "approx_gb values were read from Hugging Face itself on 2026-12-20 by asking each URL for one byte and reading the length back. They are sizes, not checksums: nothing here can tell you a file is intact, only whether it is the right length.",
     "No file in this list is hosted, mirrored or proxied by this repository. Every url is the vendor's own page or Hugging Face, fetched by your machine, at your request.",
     "Where a tier exists in `tela pull`, the installer prefers that route because the engine verifies its own checksums. The direct links are only for files no pull tier covers.",
     "A licence-gated repository needs your own free Hugging Face account and login. The installer uses HF_TOKEN from your environment for the current session and never writes it to a file."
@@ -50,7 +50,7 @@
   },
   "profile_floor_vram_gb": 6,
   "goals": [
-    { "id": "video", "label": "Video from a photo, or from text alone", "detail": "Ref2VA and T2VA - the main thing people want", "adds": ["ref2va.int8"], "gb": 21.0, "default_on": true },
+    { "id": "video", "label": "Video from a photo, or from text alone", "detail": "Ref2VA and T2VA - the main thing people want", "adds": ["ref2va.int8"], "gb": 19.5, "default_on": true },
     { "id": "firstframe", "label": "First-frame and last-frame video (FL2VA)", "detail": "already needed to boot, so it costs nothing extra", "adds": [], "gb": 0, "default_on": true },
     { "id": "stills", "label": "Still images (H3-Image)", "detail": "needs 20.6 GB more, and ComfyUI for two of its buttons", "adds": ["image.int8", "image.vae"], "gb": 20.6, "default_on": false },
     { "id": "upscale", "label": "The x2 upscale button in History", "detail": "RelayVSR checkpoints, a few GB; the page greys the button out without them", "adds": ["upscale.relayvsr"], "gb": 3.0, "default_on": false }
@@ -86,7 +86,7 @@
     {
       "id": "boot.audio_vae", "role": "boot", "goals": [], "profiles": [],
       "subdir": "vae", "filename": "minimax_h3_audio_vae_fp32.safetensors",
-      "approx_gb": 0.6, "enabled": true, "gated": false,
+      "approx_gb": 0.56, "enabled": true, "gated": false,
       "hf_repo": "Comfy-Org/MiniMax-H3", "hf_path": "vae/minimax_h3_audio_vae_fp32.safetensors",
       "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/vae",
       "pull_tier": "ref2va",
@@ -104,16 +104,16 @@
     {
       "id": "te.int4", "role": "profile", "goals": [], "profiles": ["lite", "small"],
       "subdir": "text_encoders", "filename": "qwen3vl_32b_minimax_h3_int4.safetensors",
-      "approx_gb": 14.73, "enabled": true, "gated": false,
+      "approx_gb": 13.71, "enabled": true, "gated": false,
       "hf_repo": "sfumato-ai/MiniMax-H3-INT4", "hf_path": "text_encoders/qwen3vl_32b_minimax_h3_int4.safetensors",
       "url": "https://huggingface.co/sfumato-ai/MiniMax-H3-INT4",
       "pull_tier": "ref2va",
-      "note": "10.5 GB lighter than int8 and quicker at reading your prompt. The lite and small profiles name THIS file - the guide used to never mention it."
+      "note": "11.6 GB lighter than int8 and quicker at reading your prompt. The lite and small profiles name THIS file - the guide used to never mention it."
     },
     {
       "id": "ref2va.int8", "role": "goal", "goals": ["video"], "profiles": [],
       "subdir": "diffusion_models", "filename": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
-      "approx_gb": 21.0, "enabled": true, "gated": false,
+      "approx_gb": 19.53, "enabled": true, "gated": false,
       "hf_repo": "Comfy-Org/MiniMax-H3", "hf_path": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
       "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/diffusion_models",
       "pull_tier": "ref2va",
@@ -122,11 +122,11 @@
     {
       "id": "ref2va.int4", "role": "optional", "goals": ["video"], "profiles": ["small", "lite"],
       "subdir": "diffusion_models", "filename": "minimax-h3-ref2va-int4.safetensors",
-      "approx_gb": 11.77, "enabled": false, "gated": false,
-      "hf_repo": "sfumato-ai/MiniMax-H3-INT4", "hf_path": "diffusion_models/minimax-h3-ref2va-int4.safetensors",
-      "url": "https://huggingface.co/sfumato-ai/MiniMax-H3-INT4",
+      "approx_gb": 10.97, "enabled": false, "gated": false,
+      "hf_repo": "sfumato-ai/MiniMax-H3-INT4", "hf_path": "dit/minimax-h3-ref2va-int4.safetensors",
+      "url": "https://huggingface.co/sfumato-ai/MiniMax-H3-INT4/tree/main/dit",
       "pull_tier": null,
-      "note": "OFF BY DEFAULT. 11.8 GB instead of 21.0 and 34-43% lower VRAM, but the launcher passes --quant dit=int8 today, so no button loads this file. -DryRun lists it as the option it would take once that is a setting."
+      "note": "OFF BY DEFAULT. 11.0 GB instead of 19.5 and 34-43% lower VRAM, but the launcher passes --quant dit=int8 today, so no button loads this file. -DryRun lists it as the option it would take once that is a setting."
     },
     {
       "id": "image.int8", "role": "goal", "goals": ["stills"], "profiles": [],
