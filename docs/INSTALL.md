@@ -4,6 +4,12 @@ This page assumes you have never installed any of this: no Python, no Git, no Co
 a "text encoder" is. You do not need any of those things, and you will not need to understand them
 either. You need to be able to copy a line, press Enter, and wait.
 
+There is also a program that does all of it and asks the questions on the way: double-click
+`install.bat` in the folder you cloned. It measures the machine, asks where the weights go, prints one
+plan in plain English and waits for you to say *Start*. It is new — the last section of
+[BOOTSTRAP.md](BOOTSTRAP.md) says honestly what it has and has not been tested on — and the steps below
+are the same steps done by hand, so follow whichever you trust more.
+
 **Budget before you start:**
 
 | | |

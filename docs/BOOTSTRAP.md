@@ -1,7 +1,8 @@
-# Bootstrap installer — design (draft, not built yet)
+# Bootstrap installer — design
 
-Status: **proposal**. Nothing here is implemented. Written while the repo is private so we can
-build and test the installer against a real 8 GB box before the public sees it.
+Status: **built, and dry-run tested on one machine.** The eight files in §5 exist and walk from the
+first question to the plan screen; no real weight has been downloaded with them yet and the 8 GB box
+has not seen them. §10 says exactly which claims are tested and which are still borrowed from the docs.
 
 Read this as the plan; `docs/INSTALL.md` stays the manual path and stays correct either way.
 
@@ -119,19 +120,26 @@ card, but the launcher hardcodes `--quant dit=int8`. So the int4 DiT ships **dis
 it has rendered on that machine. `install.ps1 -DryRun` will still show it as the option it
 would take.
 
-## 5. Files it would add
+## 5. Files it adds
 
 ```
 install.bat            double-click wrapper: powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1
 install.ps1            the flow above; thin, it only sequences the modules
-install/probe.ps1      GPU, driver + compute class, RAM, disks and speed, existing engine, existing weights
+install/probe.ps1      GPU, driver, RAM, disks and speed, existing engine, existing weights, ComfyUI
 install/prompts.ps1    yes/no, pick-one, pick-many helpers with byte costs and plain-English blurbs
 install/plan.ps1       machine + goal -> file set + profile + budgets (the two tables in §4)
-install/fetch.ps1      curl.exe -C - resume, size/sha256 match, skip-if-present, retry with backoff
-install/verify.ps1     tela doctor, /healthz, engine port probe, /disk report, final plain-English summary
+install/fetch.ps1      curl.exe -C - resume, size check against the catalog, skip-if-present, retry
+install/verify.ps1     tela doctor, /healthz, engine port probe, free space, final plain-English summary
 install/catalog.json   pinned fallback manifest: filenames, sizes, tiers, which profile needs what
 docs/BOOTSTRAP.md      this file
 ```
+
+Two ways it differs from the first sketch, both learned by running it. Sizes are checked against the
+catalog, not against a checksum: the engine's repos publish no checksums we could pin, so a file whose
+length is within 3 % of the catalog is accepted and anything else is re-fetched. And the compute class
+of the card is never read — the usual query reports 4 GB for every card over that — so the installer
+reports what it measured (`nvidia-smi` when present, an honest floor when not) instead of inventing a
+capability it cannot see.
 
 Rule it lives by: **when the engine is already installed, ask the engine instead of trusting
 the copy.** `tela pull --help`, `tela doctor --json` and a scan of `models\` are the truth
@@ -209,3 +217,35 @@ settled and the design has no open questions left in it.
   answers change on different clocks: the engine folder moves when you reinstall, the profile changes
   when you move to another PC. `-DefaultProfile` and `HUB_PROFILE` still win over it, and the
   launcher reads the same file the sidecar does.
+
+## 10. What is actually tested, and what is borrowed
+
+Written down so nobody mistakes a plan screen for a working install.
+
+Proven on one Windows 11 box (RTX 5090, 127 GB RAM, two NVMe drives, no engine installed, ffmpeg
+present through winget), with `-Yes -DryRun`:
+
+- every step from 0 to the plan prints, in order, in plain English, and the run exits 0;
+- the card is read from `nvidia-smi`, the profile chosen from the measured VRAM and RAM, and
+  `-Profile small` on that same box produces the int4 text encoder instead of the int8 one;
+- the file list follows the ticked goals (4 boot files, 25.28 GB text encoder, 21 GB Ref2VA when
+  *video* is ticked, nothing for stills when they are not), and the drive line says what will be
+  free afterwards;
+- the engine's installer line is printed and **not** run under `-DryRun`; declining a consented
+  command prints the line and keeps going;
+- `-Verify` reports each check and exits 2 with the manual guide named; `-Uninstall` lists only what
+  this installer wrote and deletes nothing without a typed `y`;
+- nothing under `-DryRun` touches the disk — checked by comparing the tree before and after;
+- all six scripts parse under PowerShell 5.1, `catalog.json` parses as JSON, and the CI path and
+  credential patterns find nothing in any of them.
+
+Not proven, and claimed nowhere:
+
+- **no weight has ever been downloaded by this installer**, and no video has been rendered by it;
+- the tier names and `doctor --json` fields scraped from the engine come from its README, never
+  executed here, which is exactly why `catalog.json` is the fallback and the scrape is best-effort;
+- nothing has run on a 6–10 GB card, so `small` is arithmetic from the docs, not a measurement;
+- the int4 DiT (`ref2va.int4`) is listed and disabled: the launcher passes `--quant dit=int8`
+  hard-coded, so pointing at an int4 DiT would lie about what is loaded;
+- catalog sizes are copied from the docs and the engine's own pages, not read off Hugging Face, so
+  they are within a few percent, and the 3 % tolerance exists because of that.

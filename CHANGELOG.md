@@ -12,6 +12,29 @@ release bump is one line there plus a matching `vX.Y.Z` tag.
 The repository is private while the install path is being fixed. Nothing here is a release yet; the
 point of the list is that every item is a bug somebody could actually hit on a smaller machine.
 
+### Added
+
+- **One-click setup**: double-click `install.bat`. It measures the graphics card, memory and drives,
+  asks where the weights should live and what you want to make, then prints one plain-English plan —
+  every file with its size, the free space afterwards, the exact commands — and waits for a single
+  *Start*. `install.ps1 -DryRun` shows the plan and stops; `-Verify` re-checks an existing install;
+  `-Repair` asks the questions again; `-Uninstall` lists what the installer wrote and deletes only
+  that, only after a typed `y`.
+- Third-party installs are **run here, not pasted at you**: the engine's own installer and `winget`
+  are printed in full, with the URL they come from, and executed only after a `y`. Declining keeps the
+  line in `install-log.txt` and carries on with the rest.
+- `install/catalog.json` — the file list, sizes, which profile and which goal needs what — so the
+  installer works on a machine with no engine yet. When an engine *is* found, its own `pull --help` and
+  `doctor --json` are read and win over the catalog.
+- Downloads resume (`curl.exe -C -`), skip files already present at the right size, keep a `.part` if a
+  transfer dies so the next run continues, and accept `HF_TOKEN` for gated repos without ever printing
+  it.
+- The installer writes the machine's profile to `hub/profile.txt`, so the launcher starts with budgets
+  that fit this PC instead of the default.
+
+Tested by a dry run on one Windows 11 box; no weight has been downloaded by it yet and it has not seen
+a 6–10 GB card. The limits are listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
+
 ### Fixed
 
 - The sidecar now checks the three files the engine needs to boot — the FL2VA checkpoint, its

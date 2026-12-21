@@ -40,7 +40,16 @@ output. You install it yourself, point `TELA_HOME` at it, and Telamisu drives it
 
 ## Run it
 
-Nothing installed yet? Use [docs/INSTALL.md](docs/INSTALL.md) instead — it starts from an empty
+**Nothing installed yet?** Double-click `install.bat` in this folder. It reads your graphics card,
+memory and drives, asks where the weights should live and what you want to make, then shows one
+plain-English plan — every file with its size, the free space afterwards, the exact third-party
+commands it means to run — and waits for a single *Start*. `powershell -File install.ps1 -DryRun`
+prints that plan and stops without touching the disk; `-Verify` re-checks an existing install.
+This is new: [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md) ends with what has been tested and what has not.
+Every step it takes is the step-by-step path in [docs/INSTALL.md](docs/INSTALL.md), which stays correct.
+
+Nothing installed yet, and you would rather type it? Use
+[docs/INSTALL.md](docs/INSTALL.md) instead — it starts from an empty
 machine. The four lines below assume the engine and its weights already exist somewhere on this PC:
 
 ```bat
