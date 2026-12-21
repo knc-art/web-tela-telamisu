@@ -10,16 +10,22 @@ rem  Nothing is required. You can set these first and they win:
 rem    TELA_HOME     folder that holds bin\tela.exe   (default: found by probing,
 rem                  %USERPROFILE%\tela, %LOCALAPPDATA%\tela, C:\tela)
 rem    HUB_PORT      port the page listens on         (default 8796)
-rem    HUB_PROFILE   dedicated | lite                 (default dedicated)
+rem    HUB_PROFILE   dedicated | lite | small   (default: hub\profile.txt, else dedicated)
 rem    COMFY_HOME    ComfyUI root, only the still-image modes need it
 rem    FFMPEG_HOME   folder holding ffmpeg.exe and ffprobe.exe, or keep them on PATH
 rem
-rem  A machine-specific engine folder can also live in one line at the repo root
-rem  (tela-home.txt) - the sidecar reads that too, so both stay in agreement.
+rem  Two one-line files can carry machine choices instead of environment variables:
+rem    tela-home.txt   (repo root) - which folder holds bin\tela.exe
+rem    profile.txt     (this folder) - dedicated | lite | small
 rem ---------------------------------------------------------------------------
 
 set "HERE=%~dp0"
 if "%HUB_PORT%"=="" set "HUB_PORT=8796"
+
+rem Which memory profile the page starts with. Order: HUB_PROFILE if you set it, then the one
+rem word in hub\profile.txt (the bootstrap installer writes it after measuring this PC's GPU and
+rem RAM), then dedicated. The sidecar applies the same order, so launcher and page always agree.
+if not defined HUB_PROFILE if exist "%HERE%profile.txt" for /f "usebackq tokens=1" %%p in ("%HERE%profile.txt") do set "HUB_PROFILE=%%p"
 if "%HUB_PROFILE%"=="" set "HUB_PROFILE=dedicated"
 
 rem --- where is the engine? --------------------------------------------------

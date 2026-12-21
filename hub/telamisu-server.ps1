@@ -42,7 +42,7 @@
   Endpoints (all JSON, all with Access-Control-Allow-Origin: * and Cache-Control: no-store):
     GET /                     the app page (telamisu.html) or a plain note if it is missing
     GET /healthz              engine up / pid / last profile / started_at / hub_version
-    GET /start?profile=...    launch the engine (dedicated | lite); never two at once
+    GET /start?profile=...    launch the engine (dedicated | lite | small); never two at once
     GET /stop                 stop tela.exe and its children
     GET /log?since=<n>        incremental merged log tail (byte-offset based)
     GET /perf                 parsed engine timing/decision lines
@@ -97,9 +97,22 @@ param(
 
 $ErrorActionPreference = 'Continue'
 
-# Profile hint from telamisu.bat (HUB_PROFILE=dedicated|lite) if no -DefaultProfile was passed.
+# The memory profiles that exist, in the order the page lists them. Adding one means adding it
+# here, to $Profiles below, and to the PROFILES object in telamisu.html.
+$script:ProfileNames = @('dedicated', 'lite', 'small')
+
+# Profile to offer at start-up: -DefaultProfile, then HUB_PROFILE from telamisu.bat, then
+# hub\profile.txt (written once by the bootstrap installer from what it measured on this PC),
+# then 'dedicated'. An unrecognised name falls back quietly: the page always shows the profile
+# actually in force, and a typo in an environment variable must never block a start.
 if ([string]::IsNullOrWhiteSpace($DefaultProfile)) { $DefaultProfile = [string]$env:HUB_PROFILE }
-if ($DefaultProfile -ne 'lite') { $DefaultProfile = 'dedicated' }
+if ([string]::IsNullOrWhiteSpace($DefaultProfile) -and $PSScriptRoot) {
+    $profileFile = Join-Path $PSScriptRoot 'profile.txt'
+    if (Test-Path -LiteralPath $profileFile) {
+        try { $DefaultProfile = (Get-Content -LiteralPath $profileFile -Raw -ErrorAction Stop).Trim() } catch { $DefaultProfile = '' }
+    }
+}
+if ($script:ProfileNames -notcontains $DefaultProfile) { $DefaultProfile = 'dedicated' }
 
 # 8796 is simply the port this project has always answered on. Nothing here needs a particular
 # port: pass -Port, or set TELAMISU_PORT / HUB_PORT, and the page follows via ?port= or
@@ -208,15 +221,25 @@ $EngineCheckpoint = 'minimax_h3_fl2va_pruned_int8_convrot.safetensors'
 $EngineLora       = 'minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors:1:fold'
 $EngineKnots      = '1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0'
 
-# Memory profiles. These numbers are tuned for the box this was built on (128 GB host RAM,
-# 32 GB GPU) - treat them as an example and scale them to your own machine, see docs/ENGINE.md.
+# Memory profiles: what we tell the engine it may hold in VRAM, in pinned RAM, and how much of the
+# GPU it may use. dedicated is tuned for the box this was built on (128 GB host RAM, 32 GB GPU) -
+# treat it as an example and scale it to your own machine, see docs/ENGINE.md.
 # Tela's H3 stack is ~46 GB of weights (DiT 19.5 + text encoder 25.3 + image VAE 1.1) and it
 # preloads ~25.3 GB of codecs, so a too-small host budget shows up as a degraded start:
 # "codecs preload_codecs degraded to disk (need_gib=25.28 avail_gib=25.57 total_gib=26.00)".
-# dedicated = nothing else on the GPU and >=55 GB of RAM free. lite = a shared or smaller box.
+# That line is NORMAL on a small box, not a failure: the engine streams weights from NVMe and the
+# output is identical. Pick the profile by the smallest of (free RAM, VRAM):
+#   dedicated = the whole GPU to us and >=55 GB of RAM free (int8 text encoder, 25.3 GB on disk)
+#   lite      = a shared or smaller box, 12-24 GB VRAM (int4 text encoder, 14.7 GB on disk)
+#   small     = a card at or below 10 GB VRAM, 8 GB included. Its budgets sit UNDER the card on
+#               purpose - a cap larger than the card invites OOM, and the engine's own measured
+#               figures at an 8 GB cap are a 7.43 GiB peak on a 4090 (+1.9%) and 7.30 GiB on a
+#               3090 (+2.6%). Each profile names its text encoder file, so that file must exist:
+#               Get-EngineBootIssues checks it before we start, not inside tela.exe.
 $Profiles = [ordered]@{
     dedicated = @{ vram = '28gb'; ram = '64gb'; ram_gb = 64; gpu = '85'; te = 'qwen3vl_32b_minimax_h3_int8_convrot.safetensors' }
     lite      = @{ vram = '10gb'; ram = '14gb'; ram_gb = 14; gpu = '40'; te = 'qwen3vl_32b_minimax_h3_int4.safetensors'  }
+    small     = @{ vram = '7gb';  ram = '12gb'; ram_gb = 12; gpu = '40'; te = 'qwen3vl_32b_minimax_h3_int4.safetensors'  }
 }
 
 # Environment the engine (and `tela doctor`) must see. Children inherit our block.
@@ -737,7 +760,7 @@ function Release-EngineForStills {
     $engPid = Get-EnginePid
     if ($null -eq $engPid) { return '' }
     $pre = $script:Profile
-    if ($pre -ne 'dedicated' -and $pre -ne 'lite') { $pre = $DefaultProfile }
+    if ($script:ProfileNames -notcontains $pre) { $pre = $DefaultProfile }
     Write-HubLog "qwen still: stopping serve (pid $engPid) so ComfyUI can use the GPU; profile '$pre' restarts automatically after"
     [void](Stop-EngineAll)
     [void](Wait-GpuRelease)
@@ -746,7 +769,7 @@ function Release-EngineForStills {
 
 function Restore-EngineAfterStills {
     param([string]$PreProfile)
-    if ($PreProfile -ne 'dedicated' -and $PreProfile -ne 'lite') { return }
+    if ($script:ProfileNames -notcontains $PreProfile) { return }
     if ($null -eq (Get-EnginePid)) {
         # A finished ComfyUI render does not hand the card back on its own: POST /free with
         # unload_models took this machine from 30.4 GB used to 17.8 GB and no further, while serve
@@ -1098,7 +1121,7 @@ function Pump-ImageJob {
     }
     $script:ImgJob.proc = $null
     $script:OutCache = @{ ts = [datetime]::MinValue; list = $script:OutCache.list }   # fresh listing shows the PNG
-    if (-not $script:ImgJob.restartTried -and ($script:ImgJob.preProfile -eq 'dedicated' -or $script:ImgJob.preProfile -eq 'lite')) {
+    if (-not $script:ImgJob.restartTried -and ($script:ProfileNames -contains $script:ImgJob.preProfile)) {
         $script:ImgJob.restartTried = $true
         if ($null -eq (Get-EnginePidExcluding ([int]$script:ImgJob.pid))) {
             $r = Start-EngineProcess -ProfileName $script:ImgJob.preProfile
@@ -1535,11 +1558,47 @@ function Wait-GpuRelease {
     return 'cap reached at ' + $last + ' MB free (baseline ' + $BaselineMb + ') after ' + $waited + ' ms'
 }
 
+function Get-EngineBootIssues {
+    # Before starting anything, check that the files this profile is about to be launched with are
+    # really on disk. Blocking = we hand that exact name to tela.exe, so a missing one is a boot
+    # failure and the user should read our sentence, not the engine's stack trace. Warning = the
+    # engine boots happily but a mode will fail later. Bare names are searched under the models
+    # root because that is how tela resolves them (it searches its own roots).
+    param([string]$ProfileName)
+    $missing = @(); $warnings = @()
+    $p = $Profiles[$ProfileName]
+    if ($null -eq $p) { return @{ missing = @("unknown profile '$ProfileName'"); warnings = $warnings } }
+    $named = @(
+        @{ what = 'the engine checkpoint'; file = $EngineCheckpoint },
+        @{ what = 'the 8-step LoRA';       file = (($EngineLora -split ':')[0]) },
+        @{ what = ("the text encoder the '{0}' profile names" -f $ProfileName); file = $p.te }
+    )
+    foreach ($n in $named) {
+        $found = $false
+        try { $found = $null -ne (Get-ChildItem -LiteralPath $ModelsDir -Recurse -File -Filter $n.file -ErrorAction SilentlyContinue | Select-Object -First 1) } catch { }
+        if (-not $found) { $missing += ($n.what + ' [' + $n.file + '] is not under ' + $ModelsDir) }
+    }
+    foreach ($v in @('minimax_h3_video_vae_int8_convrot.safetensors', 'minimax_h3_audio_vae_fp32.safetensors')) {
+        $found = $false
+        try { $found = $null -ne (Get-ChildItem -LiteralPath $ModelsDir -Recurse -File -Filter $v -ErrorAction SilentlyContinue | Select-Object -First 1) } catch { }
+        if (-not $found) { $warnings += ($v + ' not found: stills can render, video cannot') }
+    }
+    return @{ missing = $missing; warnings = $warnings }
+}
+
 function Start-EngineProcess {
     param([string]$ProfileName)
 
     $p = $Profiles[$ProfileName]
     if ($null -eq $p) { return @{ ok = $false; error = 'unknown profile' } }
+
+    $boot = Get-EngineBootIssues -ProfileName $ProfileName
+    if ($boot.missing.Count -gt 0) {
+        $msg = 'engine not started - ' + ($boot.missing -join '; ')
+        Write-HubLog $msg
+        return @{ ok = $false; error = $msg }
+    }
+    foreach ($w in $boot.warnings) { Write-HubLog ('start warning: ' + $w) }
 
     # Rotate the previous logs, then start fresh (spec: overwrite each start, keep .prev).
     foreach ($log in @($StderrLog, $StdoutLog)) {
@@ -1958,10 +2017,10 @@ function Handle-Request {
         }
         '/start' {
             $prof = $req.QueryString['profile']
-            if ([string]::IsNullOrWhiteSpace($prof)) { $prof = 'dedicated' }
+            if ([string]::IsNullOrWhiteSpace($prof)) { $prof = $DefaultProfile }
             $prof = $prof.ToLowerInvariant()
             if (-not $Profiles.Contains($prof)) {
-                Send-Error $Ctx 400 'invalid_profile' ("unknown profile '$prof'; use dedicated or lite")
+                Send-Error $Ctx 400 'invalid_profile' ('unknown profile ''' + $prof + '''; use ' + ($script:ProfileNames -join ', '))
                 return
             }
             $existing = Get-EnginePid
@@ -2463,7 +2522,7 @@ function Handle-Request {
                 return
             }
             # bare file names: tela resolves them by searching the model roots (same as serve)
-            $teName = if ($script:Profile -eq 'lite') { $Profiles['lite'].te } else { $Profiles['dedicated'].te }
+            $teName = if ($Profiles.Contains([string]$script:Profile)) { $Profiles[[string]$script:Profile].te } else { $Profiles[$DefaultProfile].te }
             $teFile = $teName
             $outWh = $wh
             if ($upCkpt) { $outWh = (2 * $pW).ToString() + 'x' + (2 * $pH).ToString() }   # name reflects the FINAL (upscaled) size
@@ -2503,7 +2562,7 @@ function Handle-Request {
             $pre = $null
             if ($null -ne $engPid) {
                 $pre = $script:Profile
-                if ($pre -ne 'dedicated' -and $pre -ne 'lite') { $pre = $DefaultProfile }
+                if ($script:ProfileNames -notcontains $pre) { $pre = $DefaultProfile }
                 Write-HubLog "image render: stopping serve (pid $engPid) so the CLI image render can use the GPU; profile '$pre' restarts automatically after"
                 [void](Stop-EngineAll)
                 Start-Sleep -Seconds 5
@@ -2648,7 +2707,7 @@ function Handle-Request {
             $pre = $null
             if ($null -ne $engPid) {
                 $pre = $script:Profile
-                if ($pre -ne 'dedicated' -and $pre -ne 'lite') { $pre = $DefaultProfile }
+                if ($script:ProfileNames -notcontains $pre) { $pre = $DefaultProfile }
                 Write-HubLog "upscale: stopping serve (pid $engPid) so the CLI upscale pass can run; profile '$pre' restarts automatically after"
                 [void](Stop-EngineAll)
                 Start-Sleep -Seconds 5
@@ -2972,7 +3031,7 @@ function Handle-Request {
             $vfree = $null
             if ($null -ne $engPid) {
                 $pre = $script:Profile
-                if ($pre -ne 'dedicated' -and $pre -ne 'lite') { $pre = $DefaultProfile }
+                if ($script:ProfileNames -notcontains $pre) { $pre = $DefaultProfile }
                 $vbase = Get-FreeVramMb
                 Write-HubLog "upscale-studio: stopping serve (pid $engPid) for the CLI upscale pass; profile '$pre' restarts automatically after"
                 [void](Stop-EngineAll)

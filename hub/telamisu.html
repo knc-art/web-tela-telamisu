@@ -563,6 +563,7 @@ body.studio .up-only.flex{display:none!important}
         <select id="profile" hidden aria-hidden="true" tabindex="-1">
           <option value="dedicated">dedicated box</option>
           <option value="lite">lite · INT4 text encoder</option>
+          <option value="small">small · ≤10 GB VRAM · INT4 text encoder</option>
         </select>
         <span class="chip engchip"><span class="dot off" id="engDot"></span>engine <b id="engVer">—</b> · <b id="engBuild">:8765 down</b></span>
         <button class="ghost" id="killBtn" disabled>Kill process</button>
@@ -885,10 +886,13 @@ const GBi = 1073741824;
 const $ = (s, r=document) => r.querySelector(s);
 const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
 
-/* ---- memory profiles: the sidecar's /start accepts exactly these ---- */
+/* ---- memory profiles: the sidecar's /start accepts exactly these.
+   These numbers must equal $Profiles in telamisu-server.ps1: the preflight and the meters quote
+   them back at the user, so a number drifting here advertises a budget the engine never got. ---- */
 const PROFILES = {
-  dedicated:{name:'dedicated box', ramGi:26, vramGi:24, limit:80, te:'int8'},
-  lite:     {name:'lite · INT4 text encoder', ramGi:18, vramGi:16, limit:80, te:'int4'}
+  dedicated:{name:'dedicated box', ramGi:64, vramGi:28, limit:85, te:'int8'},
+  lite:     {name:'lite · INT4 text encoder', ramGi:14, vramGi:10, limit:40, te:'int4'},
+  small:    {name:'small · ≤10 GB VRAM · INT4 text encoder', ramGi:12, vramGi:7, limit:40, te:'int4'}
 };
 
 /* ---- the four modes; their checkpoint ids are resolved from /v1/models ---- */
