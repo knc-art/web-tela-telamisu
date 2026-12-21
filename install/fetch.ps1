@@ -108,7 +108,10 @@ function Start-DirectDownload {
     }
     $dest = $Row.path
     $dir  = Split-Path -Parent $dest
-    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    if (-not (Test-Path -LiteralPath $dir)) {
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        Write-InstallLog ('created folder ' + $dir)
+    }
     $part = $dest + '.part'
     $tool = Get-Downloader
     $token = ''

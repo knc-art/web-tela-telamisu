@@ -10,7 +10,7 @@ rem  Useful variants (add them after install.bat, or after .\install.ps1):
 rem     -DryRun      probe and print the plan, download nothing
 rem     -Verify      re-check an existing install, change nothing
 rem     -Repair      fetch only what is missing or the wrong size
-rem     -Uninstall   list what this installer created, confirm, remove
+rem     -Uninstall   list what it made; with y, delete only its own files
 rem     -Yes -Goal video,upscale -ModelsDir E:\tela\models -Profile auto
 rem ------------------------------------------------------------------------
 setlocal

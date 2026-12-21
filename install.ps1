@@ -10,7 +10,7 @@
 #      .\install.ps1 -Verify          re-check an existing install, change nothing
 #      .\install.ps1 -Repair          fetch only what is missing or the wrong size
 #      .\install.ps1 -Yes -Goal video,upscale -ModelsDir E:\tela\models -Profile auto
-#      .\install.ps1 -Uninstall       list what it made, confirm, remove
+#      .\install.ps1 -Uninstall       list what it made, confirm, remove its own files
 #
 #  It never installs over the network on our behalf: nothing is hosted here, every
 #  byte comes from the engine's own installer or from Hugging Face, from your
@@ -171,7 +171,10 @@ if (-not $ModelsDir) {
 }
 if (-not (Test-Path -LiteralPath $ModelsDir)) {
     if (Test-Yes ('Create ' + $ModelsDir + '?') $true 'mkmodels') {
-        if (-not $DryRun) { New-Item -ItemType Directory -Path $ModelsDir -Force | Out-Null }
+        if (-not $DryRun) {
+            New-Item -ItemType Directory -Path $ModelsDir -Force | Out-Null
+            Write-InstallLog ('created folder ' + $ModelsDir)
+        }
     } else { Stop-Install 'where the files go' 'no folder to work in.' '' }
 }
 try { $ModelsDir = (Resolve-Path -LiteralPath $ModelsDir).Path } catch { }

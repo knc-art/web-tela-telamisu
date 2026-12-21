@@ -7,14 +7,14 @@
     Every script in this folder works on a fake machine it builds under %TEMP% - a fake models folder,
     a fake profile.txt, answers typed by a script instead of a person. None of them touch your real
     install, download a weight, or start tela.exe. They exist so the claims in docs/BOOTSTRAP.md
-    ("this was tested") can be re-checked in ten seconds by anybody, rather than being taken on trust.
+    ("this was tested") can be re-checked in under half a minute by anybody, rather than being taken on trust.
 
     Exit 0 means every script passed. Exit 1 prints the failing scripts and their FAIL lines.
 #>
 param([switch]$Quiet)
 
 $ErrorActionPreference = 'Stop'
-$tests = @('parse-check.ps1', 'sidecar-boot-test.ps1', 'verify-report-test.ps1', 'prompts-test.ps1', 'fetch-test.ps1', 'stderr-test.ps1')
+$tests = @('parse-check.ps1', 'sidecar-boot-test.ps1', 'verify-report-test.ps1', 'prompts-test.ps1', 'fetch-test.ps1', 'stderr-test.ps1', 'uninstall-test.ps1')
 $bad = @()
 
 foreach ($t in $tests) {

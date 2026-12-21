@@ -199,41 +199,72 @@ function Show-VerifyReport {
     return $bad
 }
 
+function Get-FolderSize {
+    param([string]$Path)
+    $bytes = 0; $count = 0
+    try {
+        $kids = @(Get-ChildItem -LiteralPath $Path -Recurse -File -ErrorAction SilentlyContinue)
+        $count = $kids.Count
+        if ($count) { $bytes = ($kids | Measure-Object -Property Length -Sum).Sum }
+    } catch {}
+    return @{ files = $count; gb = [math]::Round(($bytes / 1GB), 2) }
+}
+
 function Remove-InstallerFootprint {
-    <# -Uninstall. Honest, not magic: lists what THIS installer created, with sizes,
-       and deletes only the ones you confirm. The engine and the weights are
-       third-party installs and are only ever reported, never touched. #>
+    <# -Uninstall. Honest, not magic. This deletes the small files this installer itself wrote, and
+       nothing else. It used to offer the spill folder too, which was a lie of a promise: the
+       installer never creates that folder, the engine does, and it is where a render puts what does
+       not fit in memory - so deleting it could have taken finished work that this installer had
+       never touched. Folders are now listed with their sizes and left alone, and a file that will
+       not delete because something has it open is reported as still there rather than logged as
+       gone. #>
     param([string]$RepoRoot, [string]$ModelsDir, [string]$SpillDir)
     $mine = @()
-    $mine += @{ path = (Join-Path $RepoRoot 'hub\profile.txt'); ours = $true;  what = 'the saved profile this installer wrote' }
-    $mine += @{ path = (Join-Path $RepoRoot 'tela-home.txt');  ours = $true;  what = 'the engine home this installer wrote' }
-    $mine += @{ path = (Join-Path $RepoRoot 'install-log.txt'); ours = $true; what = 'the log of what this installer did' }
-    if ($SpillDir) { $mine += @{ path = $SpillDir; ours = $true; what = 'spill files this folder was created for' } }
+    $mine += @{ path = (Join-Path $RepoRoot 'hub\profile.txt'); what = 'the saved profile this installer wrote' }
+    $mine += @{ path = (Join-Path $RepoRoot 'tela-home.txt');   what = 'the engine home this installer wrote' }
+    $mine += @{ path = (Join-Path $RepoRoot 'install-log.txt'); what = 'the log of what this installer did'; keep = $true }
     Write-Host ''
     Write-Say 'What this installer put on this machine:' 'White'
     foreach ($m in @($mine)) {
         if (-not (Test-Path -LiteralPath $m.path)) { continue }
-        $size = ''
-        if (Test-Path -LiteralPath $m.path -PathType Container) {
-            $bytes = 0
-            try { $bytes = (@(Get-ChildItem -LiteralPath $m.path -Recurse -File -ErrorAction SilentlyContinue) | Measure-Object -Property Length -Sum).Sum } catch {}
-            $size = '   ' + [math]::Round(($bytes / 1GB), 2) + ' GB'
-        }
-        Write-Host ('      ' + $m.path + $size) -ForegroundColor White
-        Write-Host ('          ' + $m.what) -ForegroundColor DarkGray
+        Write-Host ('      ' + $m.path) -ForegroundColor White
+        Write-Host ('          ' + $m.what + $(if ($m.keep) { ' - kept, so there is a record of this' } else { '' })) -ForegroundColor DarkGray
     }
     Write-Host ''
-    Write-Say 'The engine and the model files are third-party installs. Deleting those is yours to do:' 'White'
+    Write-Say 'Folders on this machine that other programs made. Listed, never deleted:' 'White'
     Write-Host ('      engine:  ' + $(if ($env:TELA_HOME) { $env:TELA_HOME } else { 'the folder holding bin\tela.exe' })) -ForegroundColor DarkGray
-    Write-Host ('      models:  ' + $ModelsDir) -ForegroundColor DarkGray
-    if (-not (Test-Yes 'Delete the files above?' $false 'uninstall_confirm')) { Write-Say 'Left everything alone.'; return }
-    foreach ($m in @($mine)) {
-        if (-not (Test-Path -LiteralPath $m.path)) { continue }
-        if ($m.path -eq (Join-Path $RepoRoot 'install-log.txt')) { continue }   # keep the record of the uninstall
-        Remove-Item -LiteralPath $m.path -Recurse -Force -ErrorAction SilentlyContinue
-        Write-InstallLog ('deleted ' + $m.path)
+    $mrow = '      models:  ' + $ModelsDir
+    if ($ModelsDir -and (Test-Path -LiteralPath $ModelsDir)) {
+        $mf = Get-FolderSize -Path $ModelsDir
+        $mrow += '   (' + $mf.files + ' files, ' + $mf.gb + ' GB)'
     }
-    Write-Say 'Those are gone. Your downloads and the engine are untouched.' 'Green'
+    Write-Host $mrow -ForegroundColor DarkGray
+    if ($SpillDir -and (Test-Path -LiteralPath $SpillDir)) {
+        $sf = Get-FolderSize -Path $SpillDir
+        Write-Host ('      spill:   ' + $SpillDir + '   (' + $sf.files + ' files, ' + $sf.gb + ' GB)') -ForegroundColor DarkGray
+        Write-Say 'the engine made that folder, not this installer, so it stays. Delete it yourself if you want it gone.' 'DarkGray'
+    }
+    Write-Host ''
+    if (-not (Test-Yes 'Delete the files listed above?' $false 'uninstall_confirm')) { Write-Say 'Left everything alone.'; return }
+    $gone = @(); $stuck = @()
+    foreach ($m in @($mine)) {
+        if ($m.keep) { continue }
+        if (-not (Test-Path -LiteralPath $m.path)) { continue }
+        Remove-Item -LiteralPath $m.path -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $m.path) {
+            $stuck += $m.path
+            Write-InstallLog ('could not delete ' + $m.path)
+        } else {
+            $gone += $m.path
+            Write-InstallLog ('deleted ' + $m.path)
+        }
+    }
+    if ($stuck.Count) {
+        Write-Warn ('these are still there - something most likely has them open: ' + ($stuck -join ', '))
+        Write-Say 'Anything else on that list is gone. The engine, your model files and the spill folder were never ours to delete.' 'Yellow'
+    } else {
+        Write-Say 'Those are gone. Your downloads, the engine and its spill folder are untouched.' 'Green'
+    }
 }
 
 if ($MyInvocation.InvocationName -eq '.') { } else {
