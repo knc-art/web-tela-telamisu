@@ -233,10 +233,22 @@ genuinely optional — add whatever you want a button for, and the page greys ou
 
 ### The ×2 upscale button
 
-The upscale pass from History needs its own RelayVSR checkpoint. If it is not present the button is
-greyed out and the page says so, in words, with the filename it wanted. The download line is in the
-engine's README under
-[Native 2D/3D Upscaling](https://github.com/sfumato-ai/tela#native-2d3d-upscaling---upscaler--relayvsr--seedvr2).
+The upscale pass from History needs two RelayVSR files, not one: a checkpoint and the VAE it decodes
+with. The launcher searches the whole models folder for these two exact names and greys the button out
+until both are present:
+
+* `relayvsr_x2_lightx2v_int8_convrot.safetensors` → `models\diffusion_models\`
+* `relayvsr_flash_vae_x2_fp32.safetensors` → `models\vae\`
+
+Neither name is guessed from a guide — both are read out of `hub\telamisu-server.ps1` by
+`install\selftest\files-agree-test.ps1`, which fails the moment the two lists disagree. What we
+deliberately do not do is print a download link for them: their sizes and addresses have never been
+verified from this side, so the engine's README stays the authority, under
+[Native 2D/3D Upscaling](https://github.com/sfumato-ai/tela#native-2d3d-upscaling---upscaler--relayvsr--seedvr2),
+which carries the line for the engine version you installed. With an engine present, `install.bat`
+also reads `tela doctor --json` and lists what it can see; with none, the plan names both files and
+says the button stays grey until they arrive. The page itself says the same in words, naming the file
+it went looking for.
 
 **Downloading by hand instead of with `tela pull`.** Every file above is a plain link on Hugging
 Face — click it, press the *Download* button, and drop it in the subfolder named next to it. The

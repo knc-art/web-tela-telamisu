@@ -240,11 +240,13 @@ Most of what follows is re-runnable in under half a minute, by anybody, on a mac
 
     powershell -NoProfile -ExecutionPolicy Bypass -File install\selftest\run.ps1
 
-Nine scripts, 223 checks, that build a fake models folder, a fake `profile.txt`, a person who types
+Ten scripts, 290 checks, that build a fake models folder, a fake `profile.txt`, a person who types
 scripted answers, a machine with drives it does not have (a SATA SSD, a spinning backup disk, a USB
 stick, a network share), a downloader that writes a file of a chosen size and a stand-in program that
 warns on stderr while doing its job perfectly, all under `%TEMP%`: no engine, no card, no download,
-nothing of yours touched. See `install/selftest/README.md` for what each covers and what it
+nothing of yours touched. One of the ten needs no fake machine at all: it reads the weight names out of
+`install/catalog.json` and out of `hub/telamisu-server.ps1` and fails if those two lists ever stop being
+the same list. See `install/selftest/README.md` for what each covers and what it
 structurally cannot prove.
 
 Proven on one Windows 11 box (RTX 5090, 127 GB RAM, two NVMe drives, no engine installed, ffmpeg
@@ -264,6 +266,12 @@ present through winget), with `-Yes -DryRun`:
   goal; `-Profile small` defaults to the four-bit pair — 40.6 GB and 61.2 GB; `-VideoModel heavy`
   on top of `-Profile small` swaps the file rows and prints the out-of-memory warning; a name that is
   not `light` or `heavy` is met with a plain-English complaint and the recommended default;
+- with `-Goal video,upscale` on this box, which has no engine, the ×2 upscale row prints as
+  `not fetched` and then names both files our own launcher looks for —
+  `relayvsr_x2_lightx2v_int8_convrot.safetensors` and `relayvsr_flash_vae_x2_fp32.safetensors` — with the
+  folder each one belongs in spelled out in `docs/INSTALL.md`. The row used to read
+  `(found from the engine)`, which on this machine was a polite way of saying nothing: that button
+  greys itself out until both files are present, and nothing in the repo said so;
 - the drive question lists every fixed drive with its free space and the drive type, ticks the one the
   default function picked, says in one line why that one was picked, and asks which drive the model
   files should live on; on a single-drive box it degrades to the folder question. A drive with less

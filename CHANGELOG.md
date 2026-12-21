@@ -60,7 +60,7 @@ point of the list is that every item is a bug somebody could actually hit on a s
   list in `docs/BOOTSTRAP.md`.
 
 - `install/selftest/run.ps1` — the checks that need no card, no engine and no download, now part of the
-  repo instead of one person's temp folder. Nine scripts build a fake models folder, a fake
+  repo instead of one person's temp folder. Ten scripts build a fake models folder, a fake
   `profile.txt`, a person who types scripted answers, a machine whose drives do not exist (a SATA SSD,
   a spinning backup disk, a USB stick, a network share), cards that are typed rather than measured,
   a downloader that writes a file of a chosen size and a stand-in program that warns on stderr
@@ -71,18 +71,35 @@ point of the list is that every item is a bug somebody could actually hit on a s
   download stage's decisions after a transfer ends — right size renamed into place, short file
   refused, half file kept, token kept off the screen — and what every screen says about a tool
   that talks on stderr, and which files `-Uninstall` may delete on a fake drive that also holds
-  a folder the installer never made. CI runs them on Windows PowerShell 5.1.
+  a folder the installer never made. The tenth asks nothing of a machine and contacts nothing: it reads
+  the weight names out of `install/catalog.json` and the weight names out of `hub/telamisu-server.ps1`,
+  where the engine's command line is built, and fails if those two lists ever stop meaning the same
+  thing — the boot files, the text encoder each memory budget names, the `dit=` quant each video format
+  needs, the LoRA's suffix, the GB a pair advertises, and the two files the ×2 upscale button looks for.
+  CI runs them on Windows PowerShell 5.1.
   `install/selftest/README.md` says what each covers and what it structurally cannot prove.
 
 Tested by a dry run on one Windows 11 box, and by fetching one 0.56 GB file for real and deleting it
-again — and re-runnable in under half a minute with `install\selftest\run.ps1` (nine scripts, 223
-checks: 44 of them on which drive gets recommended and what room is left afterwards, 51 on which
+again — and re-runnable in under half a minute with `install\selftest\run.ps1` (ten scripts, 290
+checks: 67 of them on the file names the catalog promises against the ones the launcher really hands the
+engine, 44 on which drive gets recommended and what room is left afterwards, 51 on which
 memory budgets a card gets and whether both sides of `hub/profile.txt` still name the same three, 31
 on the download stage alone, 19 on what `-Uninstall` is allowed to delete, 11 on what the screens say
 when a tool that works perfectly warns on stderr). No install has been completed by it yet and it has
 not seen a card under 24 GB. The limits are listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
 
 ### Fixed
+
+- **The ×2 upscale button greys itself out, and the repo never said which two files it wants.** The
+  launcher only enables that button when both `relayvsr_x2_lightx2v_int8_convrot.safetensors` and
+  `relayvsr_flash_vae_x2_fp32.safetensors` are on disk — either one alone leaves it grey. Someone who
+  ticked *upscale* during the install had nothing to act on: the row on the plan read
+  `(found from the engine)`, which on a machine with no engine is a polite way of saying nothing, and the
+  guide linked only the engine's own README. The catalog row now carries both names under
+  `launcher_needs`, the plan prints them — one on the row, one under it, with the folder each belongs in
+  left to the guide — and [docs/INSTALL.md](docs/INSTALL.md) names both files and both folders, which are
+  the ones the launcher's own error message asks for. No download link is printed for either: their sizes
+  and addresses have never been verified from this side, and a guessed link is worse than none.
 
 - **Typing a folder with no drive letter stopped the installer with a red error.** Building the plan
   asked `Split-Path -Qualifier` for the drive part of the models path, and that cmdlet throws instead
