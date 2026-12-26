@@ -122,6 +122,7 @@ Check '  and finds nothing in the word it is named after' ($CredPat.Length -gt 2
 
 # ---------------------------------------------------------------- 2. run them over the tree
 $tracked = @()
+$listedBy = 'git ls-files'
 try {
     Push-Location -LiteralPath $Repo
     $tracked = @(& git -C $Repo ls-files)
@@ -131,7 +132,22 @@ try {
 } finally {
     Pop-Location
 }
-Check 'git can list this checkout' ($gitCode -eq 0 -and $tracked.Count -ge 40) ('exit ' + $gitCode + ', ' + $tracked.Count.ToString() + ' files')
+if ($gitCode -ne 0 -or @($tracked).Count -lt 1) {
+    # No git here: this is a folder somebody unzipped to try on another PC, which is exactly when the
+    # rules are worth running and there is nobody to push to. Same patterns, list taken off the disk -
+    # minus what .gitignore keeps out of the repository anyway. One of those exclusions matters more
+    # than the others: install-log.txt is full of this machine's real paths by design, and reading it
+    # as source would report a machine path that is nowhere in the code.
+    $listedBy = 'the folder listing'
+    # The names are normalised to forward slashes below, because that is the shape git prints and the
+    # shape the skip list further down is written in - so these two patterns match against that shape.
+    $skipDirs = '(^|/)(\.git|models|output|spill|uploads|downloads|bin|logs)(/|$)'
+    $skipFiles = '(?i)(\.log$|\.safetensors$|\.exe$|^\.env$|install-log\.txt$|models-dir\.txt$|tela-home\.txt$|profile\.txt$)'
+    $tracked = @(Get-ChildItem -LiteralPath $Repo -Recurse -File -ErrorAction SilentlyContinue |
+        ForEach-Object { $_.FullName.Substring($Repo.Length + 1).Replace('\', '/') } |
+        Where-Object { $_ -notmatch $skipDirs -and $_ -notmatch $skipFiles })
+}
+Check ('the tree has a list to work through (' + $listedBy + ')') (@($tracked).Count -ge 40) ('exit ' + $gitCode + ', ' + @($tracked).Count.ToString() + ' files')
 
 $SkipFile = '.github/workflows/ci.yml'      # defines the patterns, so it matches them by construction
 $IsImage = '\.(png|jpg|jpeg|gif|webp|ico)$'

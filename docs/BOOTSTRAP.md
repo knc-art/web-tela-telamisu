@@ -334,7 +334,7 @@ present through winget), with `-Yes -DryRun`:
   folder each one belongs in spelled out in `docs/INSTALL.md`. The row used to read
   `(found from the engine)`, which on this machine was a polite way of saying nothing: that button
   greys itself out until both files are present, and nothing in the repo said so;
-- the drive question lists every fixed drive with its free space and the drive type, ticks the one the
+- under `-Ask`, the drive question lists every fixed drive with its free space and the drive type, ticks the one the
   default function picked, says in one line why that one was picked, and asks which drive the model
   files should live on; on a single-drive box it degrades to the folder question. A drive with less
   than the catalog minimum free gets the warning and a yes/no, and taking it anyway is allowed — the
@@ -356,6 +356,11 @@ present through winget), with `-Yes -DryRun`:
   part of `auto-test.ps1`'s wiring checks now. What a typed machine cannot supply is the rest: that a
   real 3060 holds the four-bit pair inside 12 GB without an out-of-memory partway through a clip. That is
   the thing the 3060 is for, and nothing here claims it yet.
+- the **copy that gets carried checks itself**: the package was unzipped into a folder with no git in it
+  and the checks were run there, with an `install-log.txt` full of this machine's real paths sitting in
+  the folder as the thing that must *not* be read as source. So the fourteen scripts can be run on the
+  second PC and whatever they print can be sent back, instead of being something that only works where
+  the repository lives;
 - the engine's installer line is printed and **not** run under `-DryRun`; declining a consented
   command prints the line and keeps going;
 - which video model actually boots was tested against real files on disk, not against a running engine:
