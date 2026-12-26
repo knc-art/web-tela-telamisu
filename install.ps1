@@ -44,6 +44,10 @@ foreach ($m in @('prompts', 'probe', 'plan', 'fetch', 'verify')) {
 
 $LogPath = Join-Path $RepoRoot 'install-log.txt'
 Initialize-Ui -AutoYes:$Yes -DryRun:$DryRun -LogPath $LogPath
+# Windows PowerShell 5.1 still defaults to handshakes both GitHub and Hugging Face stopped
+# accepting, which turns a healthy machine into "could not reach the internet". Asked for once here,
+# it covers every download below, including the multi-hour weight pulls.
+Enable-Tls12
 $Catalog = Read-InstallCatalog
 
 Write-Host ''
@@ -168,7 +172,7 @@ if (-not $ModelsDir -and $Machine.recorded_models_dir) {
     # listed above for anyone who wants to move them, but asking which drive again would invite a
     # second answer, and a second answer silently leaves 60 GB of files on the old one.
     Write-Say ('the last run put the model files in ' + $Machine.recorded_models_dir) 'White'
-    $ModelsDir = Read-Answer 'Where should the model files live? (Enter keeps that folder)' $Machine.recorded_models_dir 'models_dir'
+    $ModelsDir = Read-Folder 'Where should the model files live? (Enter keeps that folder)' $Machine.recorded_models_dir 'models_dir'
 }
 if (-not $ModelsDir) {
     # The drives are on the screen above, so the question is which one, not what to type. The
@@ -197,14 +201,19 @@ if (-not $ModelsDir) {
             $guess = (Get-PathQualifier -Path $Machine.default_models_dir).TrimEnd(':')
             if ($guess.Length -eq 1) { $letter = $guess }
         }
+        $letters = @($driveItems | ForEach-Object { [string]$_.id })
         if ($letter) {
-            $ModelsDir = Read-Answer ('Folder on ' + $letter + ': for the model files') ($letter + ':\tela\models') 'models_dir'
+            # The drive was picked from the list above a moment ago, so the folder is asked with that
+            # drive already in it - and answered the way a person answers: Enter or "y" takes the
+            # folder shown, a bare letter off the list moves it to that drive. A word is never turned
+            # into a folder named after the word, which is how one run ended up making 'y' on C:.
+            $ModelsDir = Read-Folder ('Folder on ' + $letter + ': for the model files') ($letter + ':\tela\models') 'models_dir' $letters
         } else {
-            $ModelsDir = Read-Answer 'Where should the model files live?' $Machine.default_models_dir 'models_dir'
+            $ModelsDir = Read-Folder 'Where should the model files live?' $Machine.default_models_dir 'models_dir' $letters
         }
     } else {
         Write-Say ('Best pick: ' + $Machine.default_models_dir) 'White'
-        $ModelsDir = Read-Answer 'Where should the model files live?' $Machine.default_models_dir 'models_dir'
+        $ModelsDir = Read-Folder 'Where should the model files live?' $Machine.default_models_dir 'models_dir' (@($Machine.disks | ForEach-Object { [string]$_.letter }))
     }
 }
 # Nothing below can be priced without a folder, and on a machine whose drives could not be read the
@@ -212,8 +221,18 @@ if (-not $ModelsDir) {
 if (-not [string]$ModelsDir) {
     Stop-Install 'where the files go' 'no folder was given, and nothing on this machine could be read to suggest one.' 'What you need'
 }
+$chosenLetter = ''
+if (Test-Path Variable:letter) { $chosenLetter = [string]$letter }
+$folderLetter = (Get-PathQualifier -Path $ModelsDir).TrimEnd(':')
+if ($chosenLetter -and $folderLetter -and $folderLetter -ne $chosenLetter) {
+    # The drive came off a list one question earlier, so a folder sitting on a different one deserves
+    # a line of its own before forty gigabytes start moving. Warn and carry on - it is their machine
+    # and their drive, and stopping here would only mean starting the whole run again.
+    Write-Warn ('the model files go on ' + $folderLetter + ':, not the ' + $chosenLetter + ': picked above. Ctrl-C and run it again to change that.')
+}
 if (-not (Test-Path -LiteralPath $ModelsDir)) {
-    if (Test-Yes ('Create ' + $ModelsDir + '?') $true 'mkmodels') {
+    Write-Fact 'folder' $ModelsDir 'White'
+    if (Test-Yes 'Create that folder now?' $true 'mkmodels') {
         if (-not $DryRun) {
             New-Item -ItemType Directory -Path $ModelsDir -Force | Out-Null
             Write-InstallLog ('created folder ' + $ModelsDir)
@@ -303,7 +322,15 @@ Write-Say ([string]$Catalog.video_model.note) 'DarkGray'
 
 # ----------------------------------------------------------- step 5: reuse
 Write-Step 5 'Already downloaded somewhere?'
-$have = Read-Answer 'Do another PC or a folder already hold these weights? Give a path or a network share, or press Enter for no.' '' 'reuse'
+$have = Read-Answer 'Do another PC or a folder already hold these weights? Type that folder, or press Enter for no.' '' 'reuse'
+if (Test-DecliningAnswer $have) { $have = '' }
+if ($have -and -not (Test-FolderAnswer $have)) {
+    # The question ends "or press Enter for no", and plenty of people type the no instead. A folder
+    # called no is not a place to copy from: that robocopy would fail in one second and look like a
+    # broken installer, on a machine that was fine.
+    Write-Say ('"' + $have + '" is not a folder, so nothing will be copied from it. Press Enter here next time if there is nothing to copy.') 'DarkGray'
+    $have = ''
+}
 if ($have) {
     if (Test-Path -LiteralPath $have) {
         Write-Say ('Reading what is in there before downloading anything: ' + $have) 'White'
@@ -315,10 +342,14 @@ if ($have) {
             Write-Say 'Then the copies will be fetched fresh into the folder you chose.' 'DarkGray'
         }
     } else {
-        Write-Say 'That path is not reachable from here right now.' 'Yellow'
-        $rc = 'robocopy "' + $have + '" "' + $ModelsDir + '" /E /COPY:DAT /DCOPY:DAT /R:2 /W:5 /NP /MT:8'
-        Invoke-ConsentedCommand -Title 'Copy the folder instead of downloading it again' -Command $rc `
-            -Explain 'robocopy resumes and does not re-copy files that already match. Then run this installer again and it will see the files.' | Out-Null
+        # No copy command offered here. robocopy cannot read a folder this machine cannot see, so the
+        # choice is to connect it first or move the files by hand - both finish with the next run
+        # finding them and skipping the download, which is the whole point of asking.
+        Write-Warn ('nothing can be read from ' + $have + ' right now, so there is nothing to copy yet.')
+        Write-Say 'Two ways to use what is already downloaded:' 'White'
+        Write-Say '  1. plug that drive in, or sign in to that share, then run install.bat again' 'White'
+        Write-Say ('  2. copy the files into ' + $ModelsDir + ' yourself, then run install.bat again') 'White'
+        Write-Say 'Either way the next run sees the files and skips that download.' 'DarkGray'
     }
 }
 
@@ -336,16 +367,63 @@ if ($Machine.engine.found) {
 } else {
     Write-Say 'No engine on this machine yet.' 'White'
     Write-Say ('It is third-party software under the Business Source License, downloaded from its own site by you, at your request. We keep no copy.') 'DarkGray'
-    $ran = Invoke-ConsentedCommand -Title 'Install the engine with its own installer' `
-        -Command $Catalog.engine.installer_command `
-        -Explain ('its page: ' + $Catalog.engine.docs + ' - the line above is printed in full before anything runs') `
-        -Key 'engine_consent'
-    if ($ran -and -not $DryRun) {
-        $again = Find-Engine -RepoRoot $RepoRoot
-        if ($again.found) { $Machine.engine = $again; Write-Fact 'now at' $again.exe 'Green' }
+    # One yes, two printed lines. Piping a URL straight into a shell gives a single exit code and no way
+    # to tell a blocked download from a refused script: on the first real run this died in three seconds
+    # and left nothing in the log but the number. So the script is fetched to a file first, checked that
+    # it is a script and not a login page, then run from that file. If either half fails, the second
+    # line below is still on the screen and in install-log.txt to run by hand later.
+    $url = [string]$Catalog.engine.installer_url
+    $installerPath = Join-Path $env:TEMP 'telamisu-engine-installer.ps1'
+    $runLine = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $installerPath + '"'
+    Write-Host ''
+    Write-Say 'Install the engine with its own installer' 'White'
+    Write-Say ('its page: ' + $Catalog.engine.docs + ' - both lines below are printed before anything runs') 'DarkGray'
+    Write-Host ('      get  ' + $url) -ForegroundColor Yellow
+    Write-Host ('      run  ' + $runLine) -ForegroundColor Yellow
+    $script:Ui.Commands += @{ title = 'Install the engine with its own installer'; command = $runLine; run = $false }
+    $go = $false
+    $engineOutcome = 'ran'
+    if ($DryRun) {
+        Write-Say '(dry run: shown, not run)' 'DarkGray'
+    } else {
+        $go = Test-Yes 'Run those two now?' $false 'engine_consent' -OnAutoYes
+    }
+    if (-not $go) {
+        $engineOutcome = 'declined'
+        Write-InstallLog ('DECLINED (Install the engine): ' + $url + '   then   ' + $runLine)
+        if (-not $DryRun) { Write-Say 'Skipped. Both lines above are in install-log.txt to paste later.' 'DarkGray' }
+    } else {
+        $entry = $script:Ui.Commands[$script:Ui.Commands.Count - 1]
+        $entry.run = $true
+        Write-InstallLog ('RUN (Fetch the engine installer): ' + $url)
+        $got = Save-RemoteScript -Url $url -OutPath $installerPath
+        if (-not $got.ok) {
+            $engineOutcome = 'fetch-failed'
+            Write-Warn ('the engine installer could not be fetched - ' + $got.why)
+            Write-InstallLog ('the engine installer could not be fetched: ' + $got.why)
+            Write-Say 'A corporate proxy or antivirus often blocks this particular address. Two things to try:' 'White'
+            Write-Say ('  1. open ' + $url + ' in a browser and see whether it shows text or refuses') 'White'
+            Write-Say '  2. run install.bat again once it opens - nothing else is lost, this is the first thing it does' 'White'
+        } else {
+            Write-InstallLog ('fetched the engine installer: ' + $installerPath + '   ' + [string]$got.bytes + ' bytes')
+            $ran = Invoke-PrintedCommand -Title 'Install the engine with its own installer' -Command $runLine -ScriptFile $installerPath
+            if ($ran -and -not $DryRun) {
+                $again = Find-Engine -RepoRoot $RepoRoot
+                if ($again.found) { $Machine.engine = $again; Write-Fact 'now at' $again.exe 'Green' }
+            }
+        }
     }
     if (-not $Machine.engine.found -and -not $DryRun) {
-        Stop-Install 'the engine' 'the installer ran but no bin\tela.exe turned up, so there is nothing to fetch weights with.' 'Install the engine'
+        Write-Say ('the engine puts itself in ' + [Environment]::ExpandEnvironmentVariables([string]$Catalog.engine.default_home) + ' - that folder counts once a new terminal is open') 'DarkGray'
+        # Three different noes arrive here, and telling a person to read a log that was never written
+        # is worse than saying which of the three it was.
+        $why = 'the installer ran but no bin\tela.exe turned up, so there is nothing to fetch weights with. Everything it said is in install-run.log, next to install-log.txt - that says what to fix.'
+        if ($engineOutcome -eq 'declined') {
+            $why = 'you said no to the engine installer, and nothing after this works without the engine. Both lines are in install-log.txt - run them, or say yes next time.'
+        } elseif ($engineOutcome -eq 'fetch-failed') {
+            $why = 'the engine installer never arrived, so nothing of theirs was run and there is nothing in install-run.log to read yet. Opening its address in a browser says whether this machine is allowed to reach it.'
+        }
+        Stop-Install 'the engine' $why 'Install the engine'
     }
 }
 

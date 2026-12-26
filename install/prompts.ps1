@@ -126,6 +126,91 @@ function Read-Answer {
     return $answer
 }
 
+function Test-FolderAnswer {
+    <# Does this text name a folder, or answer the question instead? On a real first run somebody
+       typed "y" at "Folder on C: for the model files" and got a folder named y on the wrong drive,
+       then typed "no" at the reuse question and got offered a robocopy from a folder called no. A
+       folder has to look like one: a drive, a share, or a separator somewhere in it. #>
+    param([string]$Text)
+    $t = "$Text".Trim().Trim('"')
+    if (-not $t) { return $false }
+    if ($t -match '^[A-Za-z]:[\\/]') { return $true }
+    if ($t -match '^\\\\[^\\]+\\') { return $true }
+    if ($t -match '[\\/]') { return $true }
+    return $false
+}
+
+function Test-AgreeingAnswer {
+    <# Words that mean "yes, the folder you just showed me". #>
+    param([string]$Text)
+    return ("$Text".Trim().ToLower() -match '^(y|yes|yeah|yep|ok|okay|sure|go)$')
+}
+
+function Test-DecliningAnswer {
+    <# Words that mean "no, I have nothing to copy from". #>
+    param([string]$Text)
+    return ("$Text".Trim().ToLower() -match '^(n|no|none|nope|nah|nothing|na)$')
+}
+
+function Get-DriveLetterAnswer {
+    <# "D" or "D:" typed at a folder question means that drive, not a folder called D. Returns the
+       letter when it is one of the drives on the screen, otherwise an empty string. #>
+    param([string]$Text, [array]$Letters)
+    $t = "$Text".Trim().Trim('"').TrimEnd('\').TrimEnd(':').ToUpper()
+    if ($t.Length -ne 1 -or $t -notmatch '^[A-Z]$') { return '' }
+    foreach ($l in @($Letters)) {
+        $one = ("$l").Trim().TrimEnd('\').TrimEnd(':').ToUpper()
+        if ($one -eq $t) { return $t }
+    }
+    return ''
+}
+
+function Read-Folder {
+    <# A folder asked the way a person actually answers it. Enter, or a yes-word, takes the folder
+       shown in the brackets; a drive letter off the list on screen means that drive with the same
+       shape of folder under it; a real path is used exactly as typed. A bare word is never turned
+       into a path - it is explained and asked for again, and after a third try the shown folder is
+       taken rather than inventing somewhere to put sixty gigabytes. #>
+    param([string]$Question, [string]$Default = '', [string]$Key = '', [array]$Letters = @())
+    if ($Key -and $script:Ui.Answers.ContainsKey($Key)) { return $script:Ui.Answers[$Key] }
+    $answer = $Default
+    if ($script:Ui.AutoYes) {
+        Write-Say ("(assumed) " + $Question + '  ->  ' + $(if ($Default) { $Default } else { '(blank)' })) 'DarkGray'
+        $script:Ui.Assumed += $Question
+    } elseif ($script:Ui.NonInteractive) {
+        Test-Interactive | Out-Null
+    } else {
+        $suffix = if ($Default) { "  [$Default]" } else { '' }
+        for ($try = 1; $try -le 3; $try++) {
+            $typed = "$((Read-Host ($Question + $suffix)))".Trim()
+            if ($typed -eq '') { $answer = $Default; break }
+            if (Test-AgreeingAnswer $typed) {
+                Write-Say ('that folder then: ' + $Default) 'DarkGray'
+                $answer = $Default; break
+            }
+            $letter = Get-DriveLetterAnswer -Text $typed -Letters $Letters
+            if ($letter) {
+                # Same shape of folder, on the drive they named: G picked -> G:\tela\models.
+                $leaf = 'tela\models'
+                if ($Default -match '^[A-Za-z]:[\\/](.+)$') { $leaf = $Matches[1].Trim('\') }
+                if (-not $leaf) { $leaf = 'tela\models' }
+                $answer = $letter + ':\' + $leaf
+                Write-Say ('models go here: ' + $answer) 'DarkGray'
+                break
+            }
+            if (Test-FolderAnswer $typed) { $answer = $typed.Trim('"'); break }
+            if ($try -ge 3) {
+                Write-Say ('I could not read that as a folder, so using ' + $(if ($Default) { $Default } else { 'nothing' })) 'Yellow'
+                $answer = $Default; break
+            }
+            Write-Warn ('"' + $typed + '" is not a folder. Press Enter for ' + $(if ($Default) { $Default } else { 'no folder' }) + ', or type one like  ' + $(if ($Default) { $Default } else { 'D:\tela\models' }) + '.')
+        }
+    }
+    if (-not $answer) { $answer = $Default }
+    if ($Key) { $script:Ui.Answers[$Key] = $answer }
+    return $answer
+}
+
 function Test-Yes {
     <# The one yes/no. Default is NO for anything that writes to the machine.
        -OnAutoYes is for informational gates ("Continue?"): a person typing means no
@@ -229,11 +314,82 @@ function Select-FromList {
     return $chosen
 }
 
+function Get-RunLogPath {
+    <# Where the output of a command we ran lands. "The output above says why" was not good enough:
+       on one real machine the engine's own installer gave up in three seconds, its message scrolled
+       past, and the log said nothing beyond an exit code. Live on the screen AND into this file, so
+       the reason survives the window. Lives beside install-log.txt, and git-ignored like it. #>
+    $dir = ''
+    if ($script:Ui.LogPath) { $dir = Split-Path -Parent $script:Ui.LogPath }
+    if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { $dir = $env:TEMP }
+    return (Join-Path $dir 'install-run.log')
+}
+
+function Write-RunLine {
+    <# One line of a child command's output: on the screen as it happens, kept for the last-lines
+       summary, and appended to the run log. Errors come through as error records when the native
+       command's stderr is merged, so stringify rather than assume text. #>
+    param([Parameter(ValueFromPipeline = $true)]$Line)
+    $text = "$Line"
+    Write-Host ('      ' + $text)
+    $script:RunTail = @(@($script:RunTail | Select-Object -Last 24) + $text)
+    Add-Content -LiteralPath $script:RunLog -Value $text -Encoding UTF8 -ErrorAction SilentlyContinue
+}
+
+function Invoke-PrintedCommand {
+    <# Run the line that was printed, in a child PowerShell so what was shown is what ran, and keep
+       what it said. Consent is the caller's business; this only runs and reports. #>
+    param([string]$Title, [string]$Command, [string]$ScriptFile = '', [string]$Cwd = '')
+    $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    if (-not (Test-Path -LiteralPath $ps)) { $ps = 'powershell.exe' }
+    $script:RunTail = @()
+    $script:RunLog = Get-RunLogPath
+    Write-InstallLog "RUN ($Title): $Command"
+    Push-Location
+    # winget and curl write ordinary notices to stderr. Under 'Stop' Windows PowerShell reads one
+    # of those as a fatal error, so the install would die on a step that actually worked. The exit
+    # code is what decides here, so let the noise pass through as noise.
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $code = $null
+    try {
+        if ($Cwd) { Set-Location -LiteralPath $Cwd }
+        Add-Content -LiteralPath $script:RunLog -Value ((Get-Date -Format 'HH:mm:ss') + '  RUN ' + $Title + ': ' + $Command) -Encoding UTF8 -ErrorAction SilentlyContinue
+        if ($ScriptFile) { & $ps -NoProfile -ExecutionPolicy Bypass -File $ScriptFile 2>&1 | ForEach-Object { Write-RunLine $_ } }
+        else { & $ps -NoProfile -ExecutionPolicy Bypass -Command $Command 2>&1 | ForEach-Object { Write-RunLine $_ } }
+        $code = $LASTEXITCODE
+    } catch {
+        $code = 1
+        Write-Warn "could not run it: $($_.Exception.Message)"
+    } finally {
+        $ErrorActionPreference = $prevEap
+        Pop-Location
+    }
+    if ($null -eq $code) { $code = 1 }   # no exit code at all means it never started
+    $script:LastRunCode = $code
+    if ($code -ne 0) {
+        Write-Warn ("that command exited with code " + $code + '.')
+        $show = @($script:RunTail | Where-Object { "$_".Trim() } | Select-Object -Last 6)
+        if (@($show).Count -gt 0) {
+            Write-Say 'the last things it said:' 'Yellow'
+            foreach ($l in $show) { Write-Say ('  ' + $l) 'Yellow' }
+        } else {
+            Write-Say 'it printed nothing at all, which usually means something on this machine ' 'Yellow'
+            Write-Say 'blocked it (antivirus, or a network filter) before it could start.' 'Yellow'
+        }
+        Write-Say ('everything it said is in ' + $script:RunLog) 'DarkGray'
+        Write-InstallLog "output of that step: $script:RunLog"
+    } else {
+        Write-Say 'done.' 'Green'
+    }
+    Write-InstallLog "exit code $code ($Title)"
+    return ($code -eq 0)
+}
+
 function Invoke-ConsentedCommand {
-    <# Print the exact line, wait for yes, run exactly that line in a child
-       PowerShell so what was shown is what ran. Declining is not a failure: the
+    <# Print the exact line, wait for yes, run exactly that line. Declining is not a failure: the
        command is printed again at the end so it can be pasted later. #>
-    param([string]$Title, [string]$Command, [string]$Explain = '', [string]$Key = '', [string]$Cwd = '')
+    param([string]$Title, [string]$Command, [string]$Explain = '', [string]$Key = '', [string]$Cwd = '', [string]$ScriptFile = '')
     Write-Host ''
     Write-Say $Title 'White'
     if ($Explain) { Write-Say $Explain 'DarkGray' }
@@ -258,37 +414,11 @@ function Invoke-ConsentedCommand {
         }
         return $false
     }
-    $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    if (-not (Test-Path -LiteralPath $ps)) { $ps = 'powershell.exe' }
-    Write-InstallLog "RUN ($Title): $Command"
-    Push-Location
-    # winget and curl write ordinary notices to stderr. Under 'Stop' Windows PowerShell reads one
-    # of those as a fatal error, so the install would die on a step that actually worked. The exit
-    # code is what decides here, so let the noise pass through as noise.
-    $prevEap = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-        if ($Cwd) { Set-Location -LiteralPath $Cwd }
-        & $ps -NoProfile -ExecutionPolicy Bypass -Command $Command
-        $code = $LASTEXITCODE
-    } catch {
-        $code = 1
-        Write-Warn "could not run it: $($_.Exception.Message)"
-    } finally {
-        $ErrorActionPreference = $prevEap
-        Pop-Location
-    }
-    if ($null -eq $code) { $code = 1 }   # no exit code at all means it never started
+    $ok = Invoke-PrintedCommand -Title $Title -Command $Command -ScriptFile $ScriptFile -Cwd $Cwd
     $entry = $script:Ui.Commands[$script:Ui.Commands.Count - 1]
     $entry.run = $true
-    $entry.code = $code
-    if ($code -ne 0) {
-        Write-Warn "that command exited with code $code - the output above says why."
-    } else {
-        Write-Say 'done.' 'Green'
-    }
-    Write-InstallLog "exit code $code ($Title)"
-    return ($code -eq 0)
+    $entry.code = $script:LastRunCode
+    return $ok
 }
 
 if ($MyInvocation.InvocationName -eq '.') { } else {

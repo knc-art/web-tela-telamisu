@@ -188,6 +188,41 @@ Check 'a dry run says what it would fetch' ($printed -match 'would fetch The ima
 Check 'a file already on disk is named as skipped, not re-fetched' ($printed -match 'skipped, already there: The VAE')
 $script:FakeWrite = $true
 
+T ''
+T "== fetching somebody else's setup script =="
+# The engine's installer used to be piped from a URL straight into a shell, which answered a failure
+# with one exit code and no clue whether the download, the script or the machine said no. So: fetch to
+# a file, look at what came back, then run the file. Nothing here goes online - the shape of whatever a
+# URL returned is the thing under test, because a blocked request often answers 200 with a web page.
+Check 'a script reads as a script'            (Test-ScriptBody -Text "param([string]`$Cuda = '')`nWrite-Host 'hi'")
+Check 'one starting with a function too'      (Test-ScriptBody -Text "function Get-Thing { 1 }`nGet-Thing")
+Check 'a byte-order mark does not hide it'    (Test-ScriptBody -Text ([string][char]0xFEFF + "param(`$x)`nWrite-Host 1"))
+Check 'nothing at all is not a script'        (-not (Test-ScriptBody -Text ''))
+Check 'a proxy sign-in page is not a script'  (-not (Test-ScriptBody -Text '<!DOCTYPE html><html><head><title>Sign in</title></head></html>'))
+Check 'a blocked page is not a script'        (-not (Test-ScriptBody -Text '<html><body>Access denied</body></html>'))
+Check 'a sentence of prose is not a script'   (-not (Test-ScriptBody -Text 'Your request has been blocked by the network administrator.'))
+
+# Save-RemoteScript is the half that really goes online, so its failure paths are driven with a fake
+# transfer. A reason has to arrive as words a person can act on, never as a stack trace.
+function Invoke-WebRequest {
+    [CmdletBinding()] param($Uri, $OutFile, [switch]$UseBasicParsing)
+    if ("$Uri" -like '*page*')  { Set-Content -LiteralPath $OutFile -Value '<html><body>Access denied - blocked by the network filter on this machine</body></html>' -Encoding ASCII; return }
+    if ("$Uri" -like '*empty*') { Set-Content -LiteralPath $OutFile -Value '' -Encoding ASCII; return }
+    if ("$Uri" -like '*boom*')  { throw 'unable to connect: the server is unreachable' }
+    Set-Content -LiteralPath $OutFile -Value "param(`$Cuda)`nWrite-Host 'the engine installer'" -Encoding ASCII
+}
+$scriptFile = Join-Path $root 'engine-installer.ps1'
+$g = Save-RemoteScript -Url 'https://example.test/ok' -OutPath $scriptFile
+Check 'a good fetch is ok and counted'    ($g.ok -and $g.bytes -gt 0)                    ($g.why + ' ' + $g.bytes)
+Check 'the script it fetched is on disk'  (Test-Path -LiteralPath $scriptFile)            $scriptFile
+$g = Save-RemoteScript -Url 'https://example.test/page' -OutPath $scriptFile
+Check 'a web page is refused and named'   (-not $g.ok -and $g.why -match 'web page')      $g.why
+$g = Save-RemoteScript -Url 'https://example.test/empty' -OutPath $scriptFile
+Check 'an empty answer is refused'        (-not $g.ok -and $g.why -match 'almost nothing')   $g.why
+$g = Save-RemoteScript -Url 'https://example.test/boom' -OutPath $scriptFile
+Check 'a dead address gives one sentence' (-not $g.ok -and $g.why -match 'unreachable')   $g.why
+Remove-Item -LiteralPath $scriptFile -Force -ErrorAction SilentlyContinue
+
 Check 'the downloader is always one of the three known routes' (@('curl', 'bits', 'iwr') -contains (Get-Downloader).name)
 
 Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue

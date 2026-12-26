@@ -218,9 +218,13 @@ settled and the design has no open questions left in it.
   *Start*. `-Yes` supplies answers from flags for scripted runs; `-DryRun` prints the plan and stops
   there. Asking twice for the same thing is a bug.
 - **Third-party installers get run here — after being shown.** Tela's own installer and anything
-  `winget` has are commands we execute, not commands we paste at you and hope. The full command line
-  is printed first and waits for `y`, the same line goes to the log, and nothing is piped into a
-  shell without saying which URL it came from. Declining prints the line and continues the rest.
+  `winget` has are commands we execute, not commands we paste at you and hope. The URL and the command
+  line are both printed, one `y` covers the pair, and the same lines go to the log. The engine's
+  installer is *fetched to a file first* and then run from that file: piping a URL into a shell answers
+  a failure with one exit code and no way to tell whether the download, the script or the machine said
+  no. Fetching first can say which — an HTML body (a proxy or login page wearing a 200) is refused as
+  not-a-script, and everything the child printed is kept in `install-run.log` next to the install log
+  and repeated on screen when the step fails. Declining prints the lines and continues the rest.
 - **The models folder is always a question.** One function picks its default: the biggest *fast* disk
   with 120 GB or more free, which is often not `C:`; failing that, the fastest disk that still has
   room for the weights, with the shortfall named out loud; failing that, the biggest fixed disk,
@@ -256,7 +260,7 @@ Most of what follows is re-runnable in under half a minute, by anybody, on a mac
 
     powershell -NoProfile -ExecutionPolicy Bypass -File install\selftest\run.ps1
 
-Thirteen scripts, 451 checks, that build a fake models folder, a fake `profile.txt`, a person who types
+Thirteen scripts, 488 checks, that build a fake models folder, a fake `profile.txt`, a person who types
 scripted answers, a machine with drives it does not have (a SATA SSD, a spinning backup disk, a USB
 stick, a network share), a downloader that writes a file of a chosen size, a stand-in program that
 warns on stderr while doing its job perfectly, and a second copy of the whole install run against that
@@ -316,13 +320,17 @@ present through winget), with `-Yes -DryRun`:
   off the image checkpoint found rather than assumed — int8 for the file this installer fetches,
   `w4a8` for a four-bit image file, and never int8-forced onto something else;
 - the questions themselves were driven by replacing the keyboard, not by piping answers at the script
-  (a redirected stdin is refused on purpose — see step 1). 27 checks replay those answers through the real helpers:
+  (a redirected stdin is refused on purpose — see step 1). 52 checks replay those answers through the real helpers:
   Enter takes the default everywhere, `y`/`no`/`YES`/gibberish land where they should, a list accepts
-  `2`, `1,3`, `1 3`, `all`, `none`, and an off-the-end number keeps the ticked boxes; a dry run never
-  runs a consented command, declining is allowed, and saying yes runs exactly the line that was printed
-  and reports its exit code;
+  `2`, `1,3`, `1 3`, `all`, `none`, and an off-the-end number keeps the ticked boxes; a folder question
+  is answered the way a person actually answers it — `E` becomes `E:\tela\models`, `g:` keeps the
+  default's leaf, a typed path or a `\\nas\share` is taken as typed, a letter that is not a drive and a
+  bare word that is not a folder are asked again rather than turned into a directory (this is the bug
+  that once created a folder called `y` on the system drive, and then robocopied the word `no`); a dry
+  run never runs a consented command, declining is allowed, saying yes runs exactly the line that was
+  printed, reports its exit code, and keeps what the command said in `install-run.log`;
 - the download stage was driven with the downloader replaced by a function that writes a file of a
-  chosen size — 31 checks, no address contacted: a file of the expected size lands under its final name
+  chosen size — 43 checks, no address contacted: a file of the expected size lands under its final name
   and the `.part` disappears, a file far short of what was promised is refused and kept as `.part` for
   the next run instead of renamed, the tolerance honoured is the one in `catalog.json`, a downloader
   that claims success and wrote nothing is not believed, an `HF_TOKEN` sitting in the environment never
@@ -333,7 +341,12 @@ present through winget), with `-Yes -DryRun`:
   arguments at all, and a single line on stderr from `curl` or `winget` was fatal under the installer's
   `Stop` preference. Both are fixed — pulls now go to a child PowerShell, so the line printed is the
   line that runs, and external programs are judged by their exit code;
-  what the screens say about a tool that works perfectly but has something to complain about was driven
+- fetching somebody else's setup script is its own step with its own reasons for saying no: a body that
+  opens with `<` is refused as a web page rather than executed, a nearly-empty answer says how many
+  bytes came back, a dead address contributes one sentence instead of a stack trace, and a real script
+  — `param(`, a `function`, a `Write-Host` — is still accepted behind a byte-order mark. Twelve of the
+  43 checks above are exactly that, with the transfer replaced by a function so no address is contacted;
+- what the screens say about a tool that works perfectly but has something to complain about was driven
   with a stand-in program that writes to stderr and exits 0 — 11 checks: `tela doctor` reports
   `ok / exit 0` rather than quoting the warning as the failure, the engine's tier list is still read off
   its `pull --help` even when that help lands on stderr, and a program that fails on stderr is still
@@ -351,7 +364,7 @@ present through winget), with `-Yes -DryRun`:
 - `-Verify` reports each check and exits 2 with the manual guide named; `-Uninstall` deletes the two
   files this installer wrote, removes no folder at all, and deletes nothing without a typed `y`;
 - `-Uninstall` was run against a fake drive whose spill folder holds a file that is not ours. 19
-  checks, and a typed `y` removes the two files this installer wrote, keeps its own log as the
+  checks, and a typed `y` removes the two files this installer wrote, keeps its own two logs as the
   record, and leaves every folder standing — including one that could not be deleted, which is
   reported as still there rather than written in the log as gone;
 - which drive gets recommended, and what the plan says about the room left afterwards, were run
@@ -378,7 +391,9 @@ present through winget), with `-Yes -DryRun`:
   that check existed a made-up budget could be filed into `profile.txt` from the command line, after
   which the launcher started every day on `dedicated` and never said so;
 - a `-DryRun` run leaves no folder behind — the models folder it offered to create was not created —
-  and writes one file, its own `install-log.txt`, which git ignores;
+  and writes one file, its own `install-log.txt`, which git ignores; what the commands it runs for you
+  actually said goes to `install-run.log` beside it, ignored the same way and kept by `-Uninstall` for
+  the same reason;
 - one real file has been fetched by the installer's own fetch code: the 0.56 GB audio VAE,
   605,254,808 bytes in 7 s, into a throwaway folder outside the repo. The `.part` file was renamed
   cleanly, nothing was left behind, the size landed 0.66 % off the catalog figure (inside the 3 %

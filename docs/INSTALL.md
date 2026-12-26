@@ -464,8 +464,15 @@ Two pages tell you the truth in plain text. Paste either into a browser tab:
 
 The log file is `%LOCALAPPDATA%\tela\logs\telamisu-hub.log`.
 
+If the **installer** stopped part-way, the two files it writes are in the Telamisu folder:
+`install-log.txt` (what it decided) and `install-run.log` (everything the commands it ran for you
+printed, in order). `install-run.log` is usually the one that names the reason.
+
 | What you see | What it means | What to do |
 |---|---|---|
+| Installer stops at the engine with an exit code and no reason on screen | the engine's own installer did say why, but it said it to a file | open `install-run.log` — the last lines are repeated on screen too. Antivirus and a network filter are the usual two; if it printed nothing at all, try the same step from a browser copy of the installer script |
+| A folder appeared with an odd name such as `y`, and the weights went to the system drive | an older version of the installer read any typed word as a folder path | delete that folder by hand and run `install.bat` again — a folder question now takes `E`, a whole path like `E:\tela\models`, or Enter for what it offers |
+| "the model files go on D:, not the E: picked above" | the folder you typed is on a different drive than the one you chose | it is only a warning and the install continues on that folder; to change it, press Ctrl-C and run it again |
 | Browser: "can't connect to 127.0.0.1" | the sidecar is not running | the Telamisu window was closed or crashed — read the log, run `telamisu.bat` again |
 | "Telamisu did not answer on port 8796 within 30 seconds" | something already owns the port, or scripts are blocked | run the execution-policy line from step 6; or pick another port — in PowerShell: `$env:HUB_PORT = '8797'` then `hub\telamisu.bat` |
 | "no Tela engine at …\bin\tela.exe" | Telamisu is looking in the wrong folder | step 5, or set `TELA_HOME` |

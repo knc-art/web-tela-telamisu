@@ -29,6 +29,60 @@ function Get-Downloader {
     return @{ name = 'iwr'; path = '' }
 }
 
+function Enable-Tls12 {
+    <# Windows PowerShell 5.1 does not offer TLS 1.2 unless somebody asks for it, and both sites this
+       installer needs - GitHub for the engine, Hugging Face for the weights - stopped accepting the
+       older handshakes years ago. Without this a perfectly good machine fails on its very first
+       download with a sentence about trust relationships, which reads exactly like a broken internet
+       and sends a person off to reboot the router. #>
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    } catch { }
+}
+
+function Test-ScriptBody {
+    <# Is this text something a shell can be asked to run? A blocked or redirected request often
+       answers 200 with a login page, a proxy notice or a captcha, and handing that to a shell
+       produces forty lines of parser errors that mean "you are not online". Say that instead. #>
+    param([string]$Text)
+    $t = ("$Text").TrimStart([char]0xFEFF, ' ', "`t", "`r", "`n").ToLower()
+    if (-not $t) { return $false }
+    if ($t.StartsWith('<')) { return $false }
+    if ($t.Contains('<!doctype html') -or $t.Contains('<html')) { return $false }
+    return ($t -match '(param\(|function |write-host|\$[a-z_]|#)')
+}
+
+function Save-RemoteScript {
+    <# Fetch somebody else's setup script to a file and look at it before a shell touches it, instead
+       of piping a URL straight into a command. Two things this buys: when it fails we know which half
+       failed, and the second half can be re-run by hand from a file that is already on disk.
+       Returns @{ ok; why; path; bytes }. #>
+    param([string]$Url, [string]$OutPath)
+    Enable-Tls12
+    $out = @{ ok = $false; why = ''; path = $OutPath; bytes = 0 }
+    try {
+        $dir = Split-Path -Parent $OutPath
+        if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        Invoke-WebRequest -Uri $Url -OutFile $OutPath -UseBasicParsing -ErrorAction Stop | Out-Null
+        try { $out.bytes = [long](Get-Item -LiteralPath $OutPath).Length } catch { $out.bytes = 0 }
+        if ($out.bytes -lt 40) {
+            $out.why = 'it came back with almost nothing in it (' + [string]$out.bytes + ' bytes), so there was nothing to run. The address may have moved.'
+            return $out
+        }
+        $body = ''
+        try { $body = Get-Content -LiteralPath $OutPath -Raw -ErrorAction Stop } catch { $body = '' }
+        if (-not (Test-ScriptBody -Text $body)) {
+            $out.why = 'that address gave back a web page rather than a script. Open it in a browser and read what it says - ' + $Url
+            return $out
+        }
+        $out.ok = $true
+        return $out
+    } catch {
+        $out.why = $_.Exception.Message
+        return $out
+    }
+}
+
 function Resolve-HfUrl {
     param($Row, $Catalog)
     $f = $null

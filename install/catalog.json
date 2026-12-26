@@ -13,7 +13,6 @@
   "engine": {
     "name": "tela",
     "docs": "https://github.com/sfumato-ai/tela",
-    "installer_command": "irm https://raw.githubusercontent.com/sfumato-ai/tela/main/install.ps1 | iex",
     "installer_url": "https://raw.githubusercontent.com/sfumato-ai/tela/main/install.ps1",
     "default_home": "$env:LOCALAPPDATA\\tela",
     "probe_order": ["$env:TELA_HOME", "<repo>\\tela-home.txt", "$env:LOCALAPPDATA\\tela", "$env:USERPROFILE\\tela", "C:\\tela", "tela on PATH"],

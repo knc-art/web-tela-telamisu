@@ -113,6 +113,72 @@ $ok = Invoke-ConsentedCommand -Title 'a line that fails' -Command 'exit 3' -Key 
 $last = $script:Ui.Commands[-1]
 Check 'a failing command is reported, not swallowed' ($ok -eq $false -and $last.code -eq 3) ($ok)
 
+Write-Host "`n== a folder answered the way a person answers =="
+# On a real first run somebody typed y at "Folder on C: for the model files" and the installer made a
+# folder called y on the wrong drive, then typed no at the reuse question and was offered a robocopy
+# from a folder called no. Both were the installer reading a sentence as a path.
+Ask @('y')
+$f = Read-Folder 'Folder on G: for the model files' 'G:\tela\models' 'f1'
+Check 'y takes the folder shown, not a folder named y' ($f -eq 'G:\tela\models') $f
+Ask @('YES')
+$f = Read-Folder 'Folder on G: for the model files' 'G:\tela\models' 'f2'
+Check 'YES takes the folder shown too' ($f -eq 'G:\tela\models') $f
+Ask @('')
+$f = Read-Folder 'Folder on G: for the model files' 'G:\tela\models' 'f3'
+Check 'Enter takes the folder shown' ($f -eq 'G:\tela\models') $f
+Ask @('D:\my\models')
+$f = Read-Folder 'Folder on G: for the model files' 'G:\tela\models' 'f4'
+Check 'a real path is used exactly as typed' ($f -eq 'D:\my\models') $f
+Ask @('\\nas\weights\models')
+$f = Read-Folder 'Folder on G: for the model files' 'G:\tela\models' 'f5'
+Check 'a network share counts as a folder' ($f -eq '\\nas\weights\models') $f
+Ask @('E')
+$f = Read-Folder 'Folder on G: for the model files' 'G:\tela\models' 'f6' @('C', 'D', 'E', 'G')
+Check 'a bare letter off the drive list means that drive' ($f -eq 'E:\tela\models') $f
+Ask @('g:')
+$f = Read-Folder 'Folder on G: for the model files' 'G:\tela\models' 'f7' @('C', 'D', 'E', 'G')
+Check 'the same letter with a colon works too' ($f -eq 'G:\tela\models') $f
+Ask @('Z', '')
+$f = Read-Folder 'Folder on G: for the model files' 'G:\tela\models' 'f8' @('C', 'D', 'E', 'G')
+Check 'a letter with no such drive is asked about, then lands on the folder shown' ($f -eq 'G:\tela\models') $f
+Ask @('no', '')
+$f = Read-Folder 'Folder on G: for the model files' 'G:\tela\models' 'f9'
+Check '"no" at a folder question never makes a folder called no' ($f -eq 'G:\tela\models') $f
+Ask @('models', 'stuff', 'more', '')
+$f = Read-Folder 'Folder on G: for the model files' 'G:\tela\models' 'f10'
+Check 'a bare word is never made into a path, even after three tries' ($f -eq 'G:\tela\models') $f
+Ask @('')
+$f = Read-Folder 'Folder on G: for the model files' 'G:\tela\models' 'f11'
+Check 'a folder key is still only asked once' ($f -eq 'G:\tela\models') $f
+
+Write-Host "`n== reading the words around a folder =="
+Check 'nothing typed is not a folder'  (-not (Test-FolderAnswer ''))      'true'
+Check 'no is not a folder'             (-not (Test-FolderAnswer 'no'))    'true'
+Check 'y is not a folder'              (-not (Test-FolderAnswer 'y'))     'true'
+Check 'a slash makes it a path'        ((Test-FolderAnswer 'D:/models'))  'false'
+Check 'a share is a path'              ((Test-FolderAnswer '\\nas\a'))    'false'
+Check 'no means no'                    ((Test-DecliningAnswer 'No'))      'false'
+Check 'none means no'                  ((Test-DecliningAnswer 'none'))    'false'
+Check 'a path does not mean no'        (-not (Test-DecliningAnswer 'D:\models')) 'true'
+Check 'yeah means yes to the folder shown' ((Test-AgreeingAnswer 'yeah')) 'false'
+Check 'ok means yes to the folder shown'   ((Test-AgreeingAnswer 'OK'))   'false'
+Check 'a path is not a yes'                (-not (Test-AgreeingAnswer 'D:\models')) 'true'
+
+Write-Host "`n== what a command said is kept =="
+# The engine's own installer gave up in three seconds on a real machine and the log kept nothing but
+# "exit code 1", which is not a reason. So a child's lines now go to the screen as they arrive AND
+# into install-run.log, and the last ones are printed again when it fails.
+$runLog = Join-Path $env:TEMP 'install-run.log'
+Remove-Item -LiteralPath $runLog -Force -ErrorAction SilentlyContinue
+Ask @('y')
+$ok = Invoke-ConsentedCommand -Title 'a command that complains' -Command 'Write-Output line-one-from-child; Write-Error trouble-from-child; exit 4' -Key 'run3'
+$kept = ''
+if (Test-Path -LiteralPath $runLog) { $kept = Get-Content -LiteralPath $runLog -Raw }
+Check 'what it printed is kept in install-run.log' ($kept -match 'line-one-from-child') 'see run log'
+Check 'what it wrote to stderr is kept too' ($kept -match 'trouble-from-child') 'see run log'
+Check 'and the exit code is still what decides' ($ok -eq $false -and $script:Ui.Commands[-1].code -eq 4) ($ok)
+Remove-Item -LiteralPath $runLog -Force -ErrorAction SilentlyContinue
+
 $log = Get-Content -LiteralPath (Join-Path $env:TEMP 'tela_prompts_log.txt') -Raw
 Check 'the log holds decisions, not secrets' ($log -match 'RUN \(a harmless line\): Write-Output hello-from-child' -and $log -match 'exit code 3') 'see log'
 Check 'the log records a declined command too' ($log -match 'DECLINED \(winget needs a reboot maybe\): Write-Output nope') 'see log'

@@ -224,6 +224,7 @@ function Remove-InstallerFootprint {
     $mine += @{ path = (Join-Path $RepoRoot 'tela-home.txt');   what = 'the engine home this installer wrote' }
     $mine += @{ path = (Join-Path $RepoRoot 'models-dir.txt');  what = 'the models folder this installer recorded, so the launcher knows where the weights are' }
     $mine += @{ path = (Join-Path $RepoRoot 'install-log.txt'); what = 'the log of what this installer did'; keep = $true }
+    $mine += @{ path = (Join-Path $RepoRoot 'install-run.log'); what = 'everything the commands above printed, kept for when something failed'; keep = $true }
     Write-Host ''
     Write-Say 'What this installer put on this machine:' 'White'
     foreach ($m in @($mine)) {

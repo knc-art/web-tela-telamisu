@@ -22,9 +22,10 @@ point of the list is that every item is a bug somebody could actually hit on a s
   writes, after a typed `y`, and lists
   every folder it did not create without touching it.
 - Third-party installs are **run here, not pasted at you**: the engine's own installer and `winget`
-  are printed in full, with the URL they come from, and executed only after a `y`. Declining keeps
-  the
-  line in `install-log.txt` and carries on with the rest.
+  are printed in full, with the URL they come from, and executed only after a `y`. The engine's
+  installer is fetched into a file and run from that file, so a failure can say whether the download,
+  the script or the machine said no. Declining keeps the lines in `install-log.txt` and carries on with
+  the rest, and whatever a command printed is kept in `install-run.log` beside it.
 - `install/catalog.json` — the file list, sizes, which profile and which goal needs what — so the
   installer works on a machine with no engine yet. When an engine *is* found, its own `pull
   --help` and
@@ -107,6 +108,34 @@ warns on stderr). No install has been completed by it yet and it has not seen a 
 The limits are listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
 
 ### Fixed
+
+- **A typed `y` became a folder on the system drive.** Asked *"Folder on C: for the model files
+  `[C:\tela\models]`"*, a person who answers `y` means *yes* — and the installer read any answer as a
+  path. It made a folder literally named `y`, resolved it onto whichever drive the repository happened
+  to sit on, planned the weights there, and moved the spill folder after it. A folder question now reads
+  the way people answer it: Enter or `y` takes what was offered, a bare `E` means `E:\tela\models`,
+  `g:` keeps the offered leaf, a whole path or a `\\server\share` is used exactly as typed, and anything
+  else is asked again rather than created — all three folder questions go through that one function, and
+  when the folder ends up on a different drive than the one picked two questions earlier it says so
+  instead of quietly splitting them. The same reading caught the next answer in that very run: *"Do
+  another PC or a folder already hold these weights?"* was answered `no`, which got warned about and
+  then handed to `robocopy` as a source folder — a red failure on a machine that had done nothing wrong.
+  A declining word now means nothing further happens, an answer that is not a path is explained and
+  cleared, and a folder that cannot be read is offered as two manual options instead of as a copy
+  command that cannot work. 25 new checks replay folder answers typed the way a person types them.
+
+- **The engine step failed with an exit code and nothing to read.** The engine's own installer was piped
+  from its URL straight into a shell. When it came back `1` after three seconds the screen said "the
+  output above says why" and there was no output above, because the installer never captured what the
+  child had printed. That step now fetches the script into a file first — so it can say how many bytes
+  arrived, and refuse an HTML page, which is what a proxy or a login screen wearing a `200` looks like —
+  and then runs that file. Every line the child said is kept in `install-run.log` beside the install log
+  and the last of them are repeated on screen when it fails; when the child printed nothing at all it
+  says that, which is the shape of an antivirus or a network filter rather than a broken download. The
+  two questions there became one consent over the two lines it is about to run, TLS 1.2 is asked for at
+  start-up because an older Windows PowerShell does not offer it by default, and the stop message names
+  the folder the engine installs itself into — one that only counts once a new terminal is open — and the
+  log that says what to fix. 12 new checks cover the fetch, none of them online.
 
 - **Weights on a second drive looked like an empty library.** The installer asked where the model files
   should live and put them there, while the launcher and the sidecar only ever looked in `models` inside
