@@ -4,11 +4,15 @@ This page assumes you have never installed any of this: no Python, no Git, no Co
 a "text encoder" is. You do not need any of those things, and you will not need to understand them
 either. You need to be able to copy a line, press Enter, and wait.
 
-There is also a program that does all of it and asks the questions on the way: double-click
-`install.bat` in the folder you cloned. It measures the machine, asks where the weights go, prints one
-plan in plain English and waits for you to say *Start*. It is new — the last section of
-[BOOTSTRAP.md](BOOTSTRAP.md) says honestly what it has and has not been tested on — and the steps below
-are the same steps done by hand, so follow whichever you trust more.
+There is also a program that does all of it and asks you nothing: double-click `install.bat` in the
+folder you cloned or unzipped — [START-HERE.txt](../START-HERE.txt) is that instruction on its own page,
+for a machine somebody is setting up by hand. It measures the machine — the graphics card, the memory,
+the drives — and decides by itself the four things it used to ask about on the way: which drive the
+weights go on, what you want to make, which video model this card can hold, and how much memory the
+engine may use. Each decision appears on screen with the reason next to it, then one plan in plain
+English, then the downloading. To choose those four yourself instead, run `install.bat -Ask`. It is new —
+the last section of [BOOTSTRAP.md](BOOTSTRAP.md) says honestly what it has and has not been tested on —
+and the steps below are the same steps done by hand, so follow whichever you trust more.
 
 **Budget before you start:**
 
@@ -40,6 +44,33 @@ git clone https://github.com/knc-art/web-tela-telamisu.git                     #
 Telamisu finds an engine installed at `%LOCALAPPDATA%\tela` automatically — that is the engine
 installer's own default location, so steps 1 and 5 normally need no configuration at all.
 Everything below explains each line, and what to do when one of them does not behave.
+
+---
+
+## What `install.bat` decides instead of asking
+
+Four questions used to be put to a person who had no way to answer them: what is an NVMe, how much
+VRAM does my card have, which of these forty-gigabyte files do I need. Those four are now answered by
+the machine, from measurements taken a moment earlier. Nothing is asked, and nothing is decided
+silently — each one is printed as it is made:
+
+| It decides | The rule it follows | To overrule it |
+|---|---|---|
+| **Where the weights go** | the fixed drive that can actually hold the files *plus* the render scratch, fastest first; the drive Windows lives on is used but flagged | `-ModelsDir E:\tela\models` |
+| **What you want to make** | a video from a photo, a video from words, and the ×2 sharpen. Still images are left out: +21 GB and a second program for two buttons | `-Goal video,upscale` or `-Ask` |
+| **Which video model** | the 11 GB four-bit pair below 16 GB of video memory, the 19.5 GB pair above | `-VideoModel heavy` |
+| **How much memory the engine may use** | the card sets the ceiling, the RAM decides whether that ceiling is reachable — 12 GB of memory steps the budgets down | `-Profile lite` |
+
+Two situations stop it before a single byte comes down, because a download that dies at 80 % is worse
+than no download: a graphics card with less video memory than the engine needs to start
+(`install.bat -Ask -AllowSlow` runs it anyway, slowly), and a machine where no drive can hold the
+files. In that second case it prints what the machine does have — every drive, with its free space —
+so you can see whether an external SSD or some deleted files would fix it, and `-AllowTight` will use
+a drive that is short of room if you would rather try.
+
+To see all of this without downloading anything, run `.\install.ps1 -DryRun -Auto` in a terminal: same
+measurements, same decisions, same plan, and it stops there. Everything it printed is also written to
+`install-log.txt` beside the folder, which is the file to send somebody when something goes wrong.
 
 ---
 

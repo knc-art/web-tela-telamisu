@@ -1,8 +1,9 @@
 # Bootstrap installer — design
 
 Status: **built, and dry-run tested on one machine.** The eight files in §5 exist and walk from the
-first question to the plan screen; no real weight has been downloaded with them yet and the 8 GB box
-has not seen them. §10 says exactly which claims are tested and which are still borrowed from the docs.
+first screen to the plan without putting a question to a person; no real weight has been downloaded with
+them yet, the 8 GB box has not seen them, and the first card it is actually being carried to is a 12 GB
+one. §10 says exactly which claims are tested and which are still borrowed from the docs.
 
 Read this as the plan; `docs/INSTALL.md` stays the manual path and stays correct either way.
 
@@ -16,10 +17,13 @@ One command, run once on a fresh Windows PC:
 install.bat            <- double-click, or run .\install.ps1 in a terminal
 ```
 
-It asks about the machine and what you want to make, tells you in plain English what it
-found and what it will do, downloads exactly the files that combination needs, wires the
-launcher to the right memory profile, and finishes by starting everything and opening
-`http://127.0.0.1:8796/`.
+It looks at the machine - card, memory, drives - answers the four questions it used to put to a
+person (which drive the weights go on, what to make, which video model that card can hold, which
+memory budgets to wire up), tells you in plain English what it found and what it will do, downloads
+exactly the files that combination needs, wires the launcher to the right memory profile, and finishes
+by starting everything and opening `http://127.0.0.1:8796/`. Nobody is asked anything on the way;
+every answer it made for you is printed with the measurement it came from. `install.bat -Ask` puts
+those four questions back on screen, one at a time, for the person who wants to answer them.
 
 The manual guide is the fallback, not the failure path. If the installer cannot finish, it
 names the step it stopped on and points at the matching section of `docs/INSTALL.md`.
@@ -32,8 +36,10 @@ spirit of that rule, so the rule can be reworded instead of broken:
 - **Never hosts, mirrors, bundles or re-serves an engine binary or a model file.** Every byte
   comes from the engine's own official installer or from Hugging Face, fetched by the user's
   own machine, from the vendor's URL, at the user's request.
-- **Never pipe-to-shell without showing the URL and asking.** The engine one-liner is printed
-  in full, verbatim, and only runs after a `y`.
+- **Never pipe-to-shell without showing the URL.** The engine one-liner is printed in full, verbatim,
+  fetched to a file, and run from that file. With `-Ask` it runs only after a `y`; on the plain
+  double-click the program answers that `y` itself - which is precisely why the command and the
+  licence text are printed whole rather than summarised, and why both land in `install-log.txt`.
 - **No admin rights, no service, no scheduled task, no firewall rule, no machine-wide
   ExecutionPolicy change.** The wrapper uses `-ExecutionPolicy Bypass` for its own process
   only; the daily path in the guide stays `CurrentUser RemoteSigned`.
@@ -50,7 +56,7 @@ spirit of that rule, so the rule can be reworded instead of broken:
 
 Each step follows the same shape, so nobody is ever guessing what is happening.
 
-| # | Step | What it says | What it asks |
+| # | Step | What it says | What it asks with `-Ask` |
 |---|---|---|---|
 | 0 | Hello | the 5 things this will change on the machine, and the 3 it will not | `Continue? [y/N]` |
 | 1 | GPU | card name, VRAM, driver version, and the compute class it maps to | only if the card is unsupported: explain and stop |
@@ -66,15 +72,27 @@ Each step follows the same shape, so nobody is ever guessing what is happening.
 | 11 | Verify | `tela doctor`, sidecar `/healthz`, engine port answering, disk report | on failure: offer to show the log tail |
 | 12 | Done | what to click first, where output lands, how to re-check later | — |
 
+Under `install.bat` - the plain double-click - the last column does not happen. Steps 1, 3, 4 and 5
+answer themselves from the numbers measured a moment earlier, and each answer is printed as a
+`decided` line with the rule and the measurement behind it, so the run reads like an explanation
+rather than a magic trick. Steps 0 and 8 keep their words - the five things this changes, and the
+whole plan with its byte totals - but say yes themselves and write the same words to
+`install-log.txt`. Nothing is decided twice with two different answers: the same function answers the
+question in `-Ask` mode and prices it in the automatic mode.
+
 Modes worth having from day one, because they are what makes this testable:
 
 ```
-.\install.ps1                 interactive
+install.bat                   what a person double-clicks: -Auto, so nobody is asked anything
+.\install.ps1 -Ask            the four questions, one at a time, on screen
+.\install.ps1 -Auto           the machine answers them; -Ask wins if both are given
 .\install.ps1 -DryRun         probe, print the plan and the byte totals, download nothing
 .\install.ps1 -Verify         re-check an existing install, change nothing
 .\install.ps1 -Repair         fetch only the files that are missing or the wrong size
 .\install.ps1 -Yes -Goal video,upscale -ModelsDir E:\tela\models -Profile auto
 .\install.ps1 -Profile lite   dedicated, lite or small; any other name is refused, nothing changes
+.\install.ps1 -AllowTight     under -Auto: a drive short of room is warned about, not refused
+.\install.ps1 -AllowSlow      under -Auto: a card under the floor runs on the smallest budgets
 .\install.ps1 -Uninstall      list what it made, confirm, remove its own files
 ```
 
@@ -132,7 +150,7 @@ reason — the engine loads one `--quant dit=` for the whole session, so the two
 ## 5. Files it adds
 
 ```
-install.bat            double-click wrapper: powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1
+install.bat            double-click wrapper: powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Auto %*
 install.ps1            the flow above; thin, it only sequences the modules
 install/probe.ps1      GPU, driver, RAM, disks and speed, the drive it recommends, engine, weights, ComfyUI
 install/prompts.ps1    yes/no, pick-one, pick-many helpers with byte costs and plain-English blurbs
@@ -210,22 +228,38 @@ Multi-GPU. Any change to `tela.exe`, which is third-party under BUSL-1.1 and sta
 ## 9. Decisions taken
 
 Asked in chat, one at a time, on 2026-12-20. Every answer was the recommended option, so these are
-settled and the design has no open questions left in it.
+settled and the design has no open questions left in it. Revised 2026-12-26, on one instruction -
+*for the four questions, let the system install for them, do not ask the users* - which moved the
+questions from the screen to the machine without removing the answers from the record:
 
-- **Chatty, with one approval gate.** Each step asks — what this machine has, where the files go,
-  which modes you want — and then the installer shows a single plan in plain English (files, sizes,
-  free disk afterwards, roughly how long, and the exact commands it means to run) and waits for one
-  *Start*. `-Yes` supplies answers from flags for scripted runs; `-DryRun` prints the plan and stops
+- **The four questions are now four decisions.** Where the files go, what to make, which video model,
+  which memory budgets: answered by one pure function from the measurements taken a moment earlier,
+  printed as `decided` lines with the rule and the number behind each, and written to the log the same
+  way. `-Ask` puts them back on screen for the person who wants them; both modes go through the same
+  function, so an answer cannot depend on which mode you are in. A machine that cannot run this is
+  stopped before the first byte, with the measurement that failed and the switch that overrules it.
+- **One page for a person carrying a zip.** `START-HERE.txt` at the repo root is the double-click and
+  nothing else: what the installer works out by itself, where its log is if something fails, how to
+  unblock a folder that Windows distrusts because it arrived from another computer, and the numbers a
+  12 GB card should expect to see on screen. The README and this page both point at it, so the words a
+  non-technical person has to read to get this installed are one file long.
+- **Chatty, with one approval gate.** Each step says what this machine has and what it decided —
+  and then the installer shows a single plan in plain English (files, sizes, free disk afterwards,
+  roughly how long, and the exact commands it means to run). `-Ask` waits for one *Start*; the plain
+  double-click prints the plan, says what a typical line costs and that it resumes if stopped, and
+  proceeds. `-Yes` supplies answers from flags for scripted runs; `-DryRun` prints the plan and stops
   there. Asking twice for the same thing is a bug.
 - **Third-party installers get run here — after being shown.** Tela's own installer and anything
   `winget` has are commands we execute, not commands we paste at you and hope. The URL and the command
-  line are both printed, one `y` covers the pair, and the same lines go to the log. The engine's
+  line are both printed, one `y` covers the pair, and the same lines go to the log. Under the plain
+  double-click nobody is asked for that `y`, so the exact command line and the licence lines are
+  printed in full instead, and named as such on screen: what you are not asked for, you are shown. The engine's
   installer is *fetched to a file first* and then run from that file: piping a URL into a shell answers
   a failure with one exit code and no way to tell whether the download, the script or the machine said
   no. Fetching first can say which — an HTML body (a proxy or login page wearing a 200) is refused as
   not-a-script, and everything the child printed is kept in `install-run.log` next to the install log
   and repeated on screen when the step fails. Declining prints the lines and continues the rest.
-- **The models folder is always a question.** One function picks its default: the biggest *fast* disk
+- **The models folder is one function, asked or not.** It picks the biggest *fast* disk
   with 120 GB or more free, which is often not `C:`; failing that, the fastest disk that still has
   room for the weights, with the shortfall named out loud; failing that, the biggest fixed disk,
   warned about because the spill files make a spinning disk the bottleneck. Nothing is ever refused
@@ -260,12 +294,16 @@ Most of what follows is re-runnable in under half a minute, by anybody, on a mac
 
     powershell -NoProfile -ExecutionPolicy Bypass -File install\selftest\run.ps1
 
-Thirteen scripts, 488 checks, that build a fake models folder, a fake `profile.txt`, a person who types
-scripted answers, a machine with drives it does not have (a SATA SSD, a spinning backup disk, a USB
-stick, a network share), a downloader that writes a file of a chosen size, a stand-in program that
+Fourteen scripts. The twelve that keep their own score report 498 checks between them; the other two
+print one line per name they read out of a source file. They build a fake models folder, a fake
+`profile.txt`, a person who types scripted answers, a machine with drives it does not have (a SATA SSD,
+a spinning backup disk, a USB stick, a network share) and a card it does not have either - since
+2026-12-26 the typed machines include a 12 GB card with 16 GB of RAM, an 8 GB RAM box, a card below the
+floor, and a box whose only drive is nearly full, which is what the four machine-answered decisions get
+run against - a downloader that writes a file of a chosen size, a stand-in program that
 warns on stderr while doing its job perfectly, and a second copy of the whole install run against that
 pretend network, all under `%TEMP%`: no engine, no card, no download,
-nothing of yours touched. Two of the thirteen need no fake machine at all. One reads the weight names out
+nothing of yours touched. Two of the fourteen need no fake machine at all. One reads the weight names out
 of `install/catalog.json` and out of `hub/telamisu-server.ps1` and fails if those two lists ever stop
 being the same list. The other takes §8's "CI rules by hand" bullet, reads those rules out of
 `.github/workflows/ci.yml` while it runs, and applies them to this checkout — so those rules get
@@ -303,6 +341,21 @@ present through winget), with `-Yes -DryRun`:
   installer warns about a spinning or USB drive and moves on. A folder typed by hand has its drive
   measured again (or the screen says it could not be), one test byte is written into it before any
   download is planned, and a path nobody can measure is reported as unknown rather than as free.
+- the four answers `install.bat` now makes on its own were proven against machines that are not this one:
+  a 12 GB card with 16 GB of RAM and three drives is put through the same decision function the installer
+  calls, and the shared budgets, the 11 GB four-bit video pair, the day-one goals and the fast drive all
+  come out of the measurements it was handed, each with its reason. The stop paths were proven the same
+  way — a box whose only drive is nearly full, a box with 8 GB of RAM, a card below the floor — along with
+  the switches that overrule each of them (`-Ask`, `-AllowTight`, `-AllowSlow`, `-ModelsDir`,
+  `-VideoModel`, `-Profile`, `-Goal`), and the rule that the price put on a drive is never less than what
+  the plan will write there. And the whole walk has been run here with the keyboard taken away - `install.ps1
+  -DryRun -Auto` with stdin closed, exit 0, four `decided` lines, plan printed, nothing written - which is
+  how the first version of this was caught: the answers were being stored in `$Auto`, the name of the
+  switch itself, and PowerShell kept the switch's type on the variable, so the script died on its own
+  assignment before the first question it had replaced. A typed machine cannot trip that, so the run is
+  part of `auto-test.ps1`'s wiring checks now. What a typed machine cannot supply is the rest: that a
+  real 3060 holds the four-bit pair inside 12 GB without an out-of-memory partway through a clip. That is
+  the thing the 3060 is for, and nothing here claims it yet.
 - the engine's installer line is printed and **not** run under `-DryRun`; declining a consented
   command prints the line and keeps going;
 - which video model actually boots was tested against real files on disk, not against a running engine:
@@ -413,10 +466,12 @@ Not proven, and claimed nowhere:
   folder and deleted, no full set has been downloaded, and no video has been rendered by it;
 - the tier names and `doctor --json` fields scraped from the engine come from its README, never
   executed here, which is exactly why `catalog.json` is the fallback and the scrape is best-effort;
-- nothing has run on any card under 24 GB. The first real target named is a 12 GB RTX 3060 with 32 GB
-  of system RAM: the installer would read 12 GB, clear the `lite` floor of 11 GB, pick `lite`, offer the
-  11 GB four-bit pair first and ask that drive for roughly 41 GB free for video alone or 61 GB with
-  stills ticked — that arithmetic is sound, the card has simply never been measured;
+- nothing has run on any card under 24 GB. The first real target named is a 12 GB RTX 3060: it would read
+  12 GB, clear the `lite` floor of 11 GB, decide `lite` on its own, take the 11 GB four-bit pair, and
+  price the drive it picked at roughly 41 GB free for video alone or 61 GB with stills ticked (plus the
+  20 GB spill reserve and 10 GB of headroom, which is what the stop compares against). How much system
+  RAM that PC has does not change the answer — `dedicated` needs 55 GB — so the card is the only
+  measurement that matters there, and it has simply never been measured;
 - the four-bit route is the engine's own, read off its README and CLI docs, and its two halves are
   worth keeping apart. **Fetching** it asks the engine for the format: `tela pull <tier> --yes
   --gpu auto --models "<folder>" --quant dit=w4a8 --quant text=w4a8` for the 11 GB pair, `dit=int8

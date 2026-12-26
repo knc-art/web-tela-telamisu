@@ -408,10 +408,19 @@ function Get-TelaMachine {
     $look = $def.dir
     if ($noted) { $look = $noted }
     $m.inventory = Get-ModelsInventory -ModelsDir $look -Catalog $Catalog
+    # ... and which folder that stock-take was of. If the answer to "where do the files go" turns out
+    # to be a different folder, install.ps1 takes the stock again - a plan that prices files as
+    # "already here" has to mean here, in the folder it is about to write to.
+    $m.inventory_dir = $look
     $vram = 0
     foreach ($c in @($m.gpu.cards)) { if ([int]$c.vram_mb -gt $vram) { $vram = [int]$c.vram_mb } }
     $m.vram_gb = [math]::Round(($vram / 1024), 1)
     $m.gpu_count = $m.gpu.cards.Count
+    # The drive Windows lives on, so a decision made for ANOTHER machine can be tested by naming
+    # it here instead of reading this one's environment (install\selftest\auto-test.ps1 does).
+    $sys = [string]$env:SystemDrive
+    if (-not $sys) { $sys = 'C:' }
+    $m.system_drive = $sys
     $m.errors = $script:ProbeErrors
     return $m
 }
@@ -458,6 +467,238 @@ function Select-InstallProfile {
         return @{ profile = 'lite'; why = "$vram GB of VRAM and $ram GB of RAM: shared-box budgets with the 4-bit text encoder" }
     }
     return @{ profile = 'dedicated'; why = "$vram GB of VRAM and $ram GB of RAM, with the GPU to itself" }
+}
+
+function Get-AutoCostEstimate {
+    <# Roughly how many GB the chosen goals will occupy on the chosen drive, before anybody has
+       written a plan: the boot files, the text encoder this profile names, and whatever the ticked
+       goals add. It mirrors New-InstallPlan's inclusion rule (a variant row is only counted when it
+       is the variant chosen, a row that is switched off counts for nothing) so the two numbers
+       cannot tell different stories about the same catalog. Slightly conservative on purpose: a row
+       we cannot download ourselves still occupies disk once it is in place, and a drive chosen for
+       40 GB of files that ends up holding 43 is a drive with no room left for the render. #>
+    param($Catalog, [array]$GoalIds, [string]$ProfileName, [string]$VideoModel)
+    $sum = 0.0
+    $want = @{}
+    foreach ($g in @($GoalIds)) { $want[[string]$g] = $true }
+    foreach ($f in @($Catalog.files)) {
+        if ($f.enabled -eq $false) { continue }
+        if ($f.variant -and ([string]$f.variant -ne [string]$VideoModel)) { continue }
+        $take = $false
+        if ([string]$f.role -eq 'boot') { $take = $true }
+        elseif ([string]$f.role -eq 'profile') { if (@($f.profiles) -contains $ProfileName) { $take = $true } }
+        if (-not $take) {
+            foreach ($g in @($Catalog.goals)) {
+                if ($want[[string]$g.id] -and (@($g.adds) -contains [string]$f.id)) { $take = $true; break }
+            }
+        }
+        if ($take) { try { $sum += [double]$f.approx_gb } catch { } }
+    }
+    return [math]::Round($sum, 1)
+}
+
+function Select-AutoAnswers {
+    <# The four questions, answered by the machine instead of a person.
+
+       This is the brain behind install.bat's no-questions path, and it is deliberately a pure
+       function over the machine table and the catalog: no console, no downloads, no writes, nothing
+       created. install\selftest\auto-test.ps1 hands it drives that are not bolted into this PC
+       (a spinning disk with room, an NVMe nearly full, a machine with 8 GB of RAM) and reads back
+       what it would have decided, which is the only honest way to test a decision about a computer
+       that is not this one.
+
+       What it decides, and the rule for each:
+         goals        catalog auto.goals (video, first frame, upscale). Stills stay off: 20.6 GB
+                      and a ComfyUI install for two buttons that need a second engine.
+         profile      Select-InstallProfile, then stepped DOWN if the RAM cannot carry it. The card
+                      decides the ceiling; the memory decides whether that ceiling is reachable.
+         video model  the catalog's pick for that profile (four-bit below 16 GB).
+         folder       the fixed drive that can actually hold the estimate plus the engine's scratch
+                      and the headroom, fastest first, then biggest. It never picks a drive that
+                      cannot hold the files, and if none can, it says so instead of starting a
+                      download that will die at 80 percent.
+
+       It returns the answers WITH the sentence each one deserves on screen, because a machine that
+       decides silently is indistinguishable from a machine that guessed. ok=false comes back with a
+       plain reason and the command that overrules it; the caller prints both and stops. #>
+    param($Machine, $Catalog, [string]$ModelsDir = '', [string]$VideoModel = '',
+          [string[]]$GoalIds = @(), [string]$ProfileName = '', [switch]$AllowTight, [switch]$AllowSlow)
+
+    # stop_kind says where the caller has to react to ok=false. 'goals' and 'card' are known before a
+    # word of the run is printed; 'space' is only known once the folder has been priced, and by then
+    # the caller has shown the drive table - which is the part of that bad news a person can act on.
+    $out = @{
+        ok = $true; stop = ''; stop_help = ''; stop_kind = ''
+        models_dir = ''; dir_why = ''; dir_warning = ''
+        profile = ''; profile_why = ''
+        video_model = ''; video_why = ''
+        goal_ids = @(); goals_why = ''; skipped = @()
+        estimate_gb = 0.0; free_gb = -1.0; need_gb = 0.0; media = ''
+        notes = @()
+    }
+
+    # ---- goals: what a person would have ticked --------------------------------
+    $ids = @($GoalIds | ForEach-Object { ([string]$_).Trim().ToLower() } | Where-Object { $_ })
+    if ($ids.Count -eq 0) {
+        $ids = @($(if ($Catalog.auto -and @($Catalog.auto.goals).Count -gt 0) { @($Catalog.auto.goals) } else { @('video', 'firstframe', 'upscale') }))
+    }
+    $resolved = @()
+    foreach ($g in @($Catalog.goals)) {
+        if ($ids -contains [string]$g.id) { $resolved += $g }
+        else { $out.skipped += $g }
+    }
+    $out.goal_ids = @($resolved | ForEach-Object { [string]$_.id })
+    $out.goals_why = 'the buttons most people want on day one: a video from a photo, a video from words, and the x2 sharpen. Stills need a second engine, so they wait.'
+    foreach ($s in $out.skipped) {
+        if ([string]$s.id -eq 'stills') {
+            $out.notes += 'still images were left out - about 21 GB more, and the two image buttons need ComfyUI, which this installer only looks for. install.bat -Ask adds them.'
+        }
+    }
+    if (@($out.goal_ids).Count -eq 0) {
+        $out.ok = $false
+        $out.stop = 'nothing was chosen to make, and there was nobody to ask'
+        $out.stop_help = 'run install.bat -Ask and tick at least one thing, or pass -Goal video'
+        $out.stop_kind = 'goals'
+        return $out
+    }
+
+    # ---- profile: the card picks the ceiling, the RAM decides if it is reachable
+    $named = ([string]$ProfileName).Trim().ToLower()
+    if ($named -and $named -ne 'auto') {
+        # Named on the command line, so honoured exactly as typed, and the line below is what the
+        # screen says about it. A name the launcher cannot use was refused in install.ps1 before
+        # this function was ever reached.
+        $pick = @{ profile = $named; why = 'you named it with -Profile' }
+    } else {
+        $pick = Select-InstallProfile -Machine $Machine -Catalog $Catalog
+    }
+    $prof = [string]$pick.profile
+    $why = [string]$pick.why
+    if ($prof -eq 'too_small') {
+        if ($AllowSlow) {
+            # -AllowSlow is the one answer that overrules a measurement, so it is honoured here rather
+            # than stopped for and then overruled by the caller a line later.
+            $prof = 'small'
+            $why = '-AllowSlow was given: the smallest budgets, on a card below the memory the engine asks for'
+            $out.notes += 'this card has less video memory than the engine likes. It will run, slowly - one short clip can take the better part of an hour.'
+        } else {
+            $out.ok = $false
+            $out.stop = [string]$pick.why
+            $out.stop_help = 'this program needs a graphics card with video memory to spare. install.bat -Ask -AllowSlow runs it anyway, slowly, on the CPU'
+            $out.profile = 'too_small'
+            $out.profile_why = $why
+            $out.stop_kind = 'card'
+            return $out
+        }
+    }
+    $ramNow = 0.0
+    try { $ramNow = [double]$Machine.ram.total_gb } catch { $ramNow = 0.0 }
+    if ($prof -eq 'lite' -and $ramNow -gt 0 -and $ramNow -lt [double]$Catalog.profiles.lite.needs_ram_gb) {
+        $prof = 'small'
+        $why = ('stepped down from lite: ' + $ramNow.ToString() + ' GB of memory cannot carry the lite budgets, so every cap sits under the small ones')
+    }
+    $wantRam = 0.0
+    try { $wantRam = [double]$Catalog.profiles.($prof).needs_ram_gb } catch { $wantRam = 0.0 }
+    if ($ramNow -gt 0 -and $wantRam -gt 0 -and $ramNow -lt $wantRam) {
+        $out.notes += 'only ' + $ramNow.ToString() + ' GB of memory, and the ' + $prof + ' budgets like ' + $wantRam.ToString() + ' GB. Close the browser and other programs before a render, or the disk starts being used as memory and the video takes three times as long.'
+    }
+    $out.profile = $prof
+    $out.profile_why = $why
+
+    # ---- video model: the catalog already answers this per profile -------------
+    $vm = ([string]$VideoModel).Trim().ToLower()
+    $namedVm = $false
+    $known = @($Catalog.video_model.options | ForEach-Object { [string]$_.id })
+    if ($vm -and ($known -notcontains $vm)) {
+        $out.notes += 'the video model "' + $vm + '" is not in the catalog, so this machine decided it instead'
+        $vm = ''
+    }
+    if ($vm) {
+        $namedVm = $true
+        $out.video_why = 'you named it with -VideoModel'
+    } else {
+        $vm = [string]$Catalog.video_model.default_for.($prof)
+        if (-not $vm) { $vm = 'light' }
+        $out.video_why = 'the four-bit pair is what a card this size can hold; the 19.5 GB int8 pair is for cards with 16 GB and up'
+    }
+    if ($vm -eq 'heavy' -and -not $namedVm) { $out.video_why = 'a card this size holds the full-precision pair, so that is what was picked' }
+    $out.video_model = $vm
+
+    # ---- folder: a drive that can hold the files, fastest first ----------------
+    $reserve = 20.0; $headroom = 10.0; $floor = 70.0
+    if ($Catalog.disk) {
+        if ($Catalog.disk.spill_reserve_gb) { $reserve = [double]$Catalog.disk.spill_reserve_gb }
+        if ($Catalog.disk.headroom_gb) { $headroom = [double]$Catalog.disk.headroom_gb }
+        if ($Catalog.disk.minimum_free_gb) { $floor = [double]$Catalog.disk.minimum_free_gb }
+    }
+    $out.estimate_gb = Get-AutoCostEstimate -Catalog $Catalog -GoalIds $out.goal_ids -ProfileName $prof -VideoModel $vm
+    $out.need_gb = [math]::Round($out.estimate_gb + $reserve + $headroom, 1)
+
+    if ($ModelsDir) {
+        # Named on the command line, so named exactly: the drive check below still prices it.
+        $out.models_dir = $ModelsDir
+        $out.dir_why = 'you named it with -ModelsDir'
+    } elseif ($Machine.recorded_models_dir) {
+        $out.models_dir = [string]$Machine.recorded_models_dir
+        $out.dir_why = 'the last setup put the files there, so they stay where they are'
+    } else {
+        $rank = @{ nvme = 0; ssd = 1; unknown = 2; hdd = 3; usb = 4 }
+        $cands = @($Machine.disks | Where-Object { $_.fixed } |
+            Sort-Object @{ Expression = { if ([double]$_.free_gb -ge $out.need_gb) { 0 } else { 1 } } },
+                        @{ Expression = { $r = 3; if ($rank.ContainsKey([string]$_.media)) { $r = $rank[[string]$_.media] }; $r } },
+                        @{ Expression = { [double]$_.free_gb }; Descending = $true })
+        if (@($cands).Count -eq 0) {
+            $out.models_dir = [string]$Machine.default_models_dir
+            $out.dir_why = 'no drive could be read here, so your user profile was used'
+        } else {
+            $d = @($cands)[0]
+            # Plain text, not Join-Path: that one insists the drive exists, and this folder is
+            # usually one we are about to make.
+            $out.models_dir = ([string]$d.root + 'tela\models')
+            $out.free_gb = [double]$d.free_gb
+            $out.media = [string]$d.media
+            $label = [string]$d.label
+            $named = $(if ($label) { ' "' + $label + '"' } else { '' })
+            $out.dir_why = [string]$d.letter + ':' + $named + ' is the fastest drive here with room for it - ' + ([double]$d.free_gb).ToString() + ' GB free, and the files plus the render scratch need about ' + $out.need_gb.ToString() + ' GB'
+            if ($d.media -eq 'hdd' -or $d.media -eq 'usb' -or -not $d.fixed) {
+                $out.dir_warning = 'the files are going on a ' + $(if ($d.media -eq 'usb') { 'USB drive' } else { 'spinning disk' }) + '. It works, but the engine reads weights off this drive during every render, so every video will take longer.'
+            }
+            $sys = [string]$Machine.system_drive
+            if ($sys -and (([string]$d.letter + ':') -eq $sys)) {
+                $out.notes += ($d.letter + ': is also the drive Windows lives on. A render writes 20-40 GB of scratch there; if that drive ever gets tight, free some space or point the setup at another one.')
+            }
+            if (@($cands).Count -gt 1) {
+                $other = @($cands)[1]
+                if (([double]$other.free_gb -ge $out.need_gb) -and ($out.media -eq 'hdd' -or $out.media -eq 'usb')) {
+                    $out.notes += ([string]$other.letter + ': also has room - install.bat -Ask lets you pick it instead')
+                }
+            }
+        }
+    }
+
+    # Price whichever folder was decided on, including one a person named on the command line.
+    $dv = Get-DriveFree -Path $out.models_dir -Disks @($Machine.disks)
+    if ($dv.ok) {
+        $out.free_gb = [double]$dv.free_gb
+        $out.media = [string]$dv.media
+        if ($out.free_gb -lt $out.need_gb) {
+            $short = [math]::Round(($out.need_gb - $out.free_gb), 1)
+            if (($out.free_gb -ge ($out.estimate_gb + 5)) -or $AllowTight) {
+                $out.dir_warning = 'only ' + $out.free_gb.ToString() + ' GB free there and this wants about ' + $out.need_gb.ToString() + ' GB. It fits, but with about ' + [math]::Round(($out.free_gb - $out.estimate_gb), 1).ToString() + ' GB left over for renders, so delete something first if you can.'
+            } else {
+                $best = @($Machine.disks | Where-Object { $_.fixed } | Sort-Object { [double]$_.free_gb } -Descending | Select-Object -First 3)
+                $seen = @($best | ForEach-Object { ([string]$_.letter + ': ' + [double]$_.free_gb).ToString() + ' GB free' })
+                $out.ok = $false
+                $out.stop = 'no drive here has room for the files: ' + $out.models_dir + ' has ' + $out.free_gb.ToString() + ' GB free and this needs about ' + $out.need_gb.ToString() + ' GB (' + $short.ToString() + ' GB short)'
+                $out.stop_help = 'make room on a drive, or plug in an internal one - what this machine has: ' + ($seen -join ', ') + '. install.bat -Ask lets you point at a folder anyway.'
+                $out.stop_kind = 'space'
+                return $out
+            }
+        }
+    } else {
+        $out.notes += 'free space there could not be measured - ' + $dv.note + ', so watch the drive while the files come down'
+    }
+    return $out
 }
 
 if ($MyInvocation.InvocationName -eq '.') {

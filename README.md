@@ -40,13 +40,17 @@ output. You install it yourself, point `TELA_HOME` at it, and Telamisu drives it
 
 ## Run it
 
-**Nothing installed yet?** Double-click `install.bat` in this folder. It reads your graphics card,
-memory and drives, asks where the weights should live and what you want to make, then shows one
-plain-English plan — every file with its size, the free space afterwards, the exact third-party
-commands it means to run — and waits for a single *Start*. `powershell -File install.ps1 -DryRun`
-prints that plan and stops without touching the disk; `-Verify` re-checks an existing install.
-This is new: [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md) ends with what has been tested and what has not.
-Every step it takes is the step-by-step path in [docs/INSTALL.md](docs/INSTALL.md), which stays correct.
+**Nothing installed yet?** Double-click `install.bat` in this folder — [START-HERE.txt](START-HERE.txt)
+is that on one page, for a machine you are setting up by hand. It reads your graphics card, memory and
+drives and decides the four things it used to ask about: which drive the weights live on, what you want
+to make, which video model the card can hold, and how much memory the engine may use. Each decision is
+printed with the reason beside it, then one plain-English plan — every file with its size, the free
+space afterwards, the exact third-party commands it means to run. Nothing is put to you;
+`install.bat -Ask` is there when you would rather choose those four yourself. `powershell -File
+install.ps1 -DryRun` prints that plan and stops without touching the disk; `-Verify` re-checks an
+existing install. This is new: [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md) ends with what has been tested and
+what has not. Every step it takes is the step-by-step path in [docs/INSTALL.md](docs/INSTALL.md), which
+stays correct.
 
 Nothing installed yet, and you would rather type it? Use
 [docs/INSTALL.md](docs/INSTALL.md) instead — it starts from an empty

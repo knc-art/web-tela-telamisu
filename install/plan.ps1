@@ -309,6 +309,19 @@ function Approve-Plan {
         return $false
     }
     $speed = 0.0
+    if ($script:Ui.Auto) {
+        # Under -Auto nobody is asked how fast their internet is, so the line below is labelled as
+        # the guess it is - a typical line - rather than an answer somebody typed. The fetch step
+        # prints the real throughput the moment the first file starts moving.
+        if ($Plan.fetch_gb -gt 0) {
+            $mins = [math]::Round(($Plan.fetch_gb * 1024) / 30 / 60, 0)
+            $est = if ($mins -ge 60) { ('{0:0.#} hours' -f ($mins / 60)) } else { ($mins.ToString() + ' minutes') }
+            Write-Fact 'expect' ('about ' + $est + ' on a typical line, and it resumes if you stop it')
+        }
+        Write-Decide 'start' 'yes' 'install.bat -Ask shows this plan and waits for you'
+        Write-InstallLog 'plan approval: y (no questions: -Auto)'
+        return 'y'
+    }
     $s = Read-Answer 'How fast is your internet, in MB per second? (a fibre line is 20-100)' '30' 'speed'
     if (-not [double]::TryParse(($s -replace '[^\d.]'), [ref]$speed)) { $speed = 30 }
     if ($Plan.fetch_gb -gt 0 -and $speed -gt 0) {

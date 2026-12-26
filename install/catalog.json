@@ -33,6 +33,14 @@
     "ssd_note": "an SSD or NVMe is strongly preferred - the engine streams weights off this drive during every render, so a spinning disk makes every video slower even when it is half empty.",
     "drive_question": "Which drive should it live on?"
   },
+  "auto": {
+    "goals": ["video", "firstframe", "upscale"],
+    "why": "The no-questions path (double-click install.bat) takes these goals without asking: a video from a photo, a video from words, and the x2 sharpen. 'stills' is left out on purpose - about 21 GB more, and those two buttons need ComfyUI, which this installer only detects. Run install.bat -Ask to choose for yourself.",
+    "drive_rule": "the fastest fixed drive that can hold the files plus the render scratch and the headroom, biggest first. A drive that cannot hold the files is never picked, and if none can, the run stops and says so instead of starting a download that dies partway.",
+    "ram_rule": "the graphics card sets the budget profile; the installed memory can only step it DOWN (lite to small), never up.",
+    "video_rule": "the catalog's default_for that profile: the 11 GB four-bit pair below 16 GB of video memory, the 19.5 GB int8 pair above it.",
+    "overrule": "install.bat -Ask asks every question; -Goal, -ModelsDir, -VideoModel and -Profile override one answer each while the rest stay decided."
+  },
   "profiles": {
     "dedicated": {
       "vram": "28gb", "ram": "64gb", "gpu_limit": 85,

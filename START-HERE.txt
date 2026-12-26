@@ -1,0 +1,66 @@
+Telamisu - start here
+=====================
+
+1.  Put this folder somewhere that will stay put. Downloads is fine. The folder name does
+    not matter, and you do not need to unzip anything else.
+
+2.  Double-click install.bat
+
+That is the whole install. It will not ask you a single question.
+
+
+What it works out by itself
+---------------------------
+
+  - it reads the graphics card, the memory and every drive;
+  - it picks the fastest drive that has room for the model files, and says which one and why;
+  - it picks what to make first: video from a photo, first-frame and last-frame video, and the
+    x2 upscale button. Still images are left out on purpose - about 21 GB more, and those two
+    buttons need ComfyUI. install.bat -Ask adds them if you want them;
+  - it picks the video model your card can actually hold, so it does not spend an hour
+    downloading a file that runs out of memory on the first render;
+  - it downloads the files, writes two small notes so the launcher knows what it decided,
+    starts everything and opens the studio at http://127.0.0.1:8796/
+
+Every one of those choices is printed with the reason next to it, and the same words are saved
+in install-log.txt in this folder. If something goes wrong, that file is the thing to send.
+
+It needs no administrator rights. It does not install a service, a scheduled task or a firewall
+rule, and it only ever listens on this machine. To start the studio on later days, double-click
+hub\telamisu.bat
+
+
+If Windows refuses to run it
+----------------------------
+
+A folder that came from another computer can be blocked. If double-clicking says the publisher
+cannot be verified or the file is from another computer: right-click install.bat, choose
+Properties, tick Unblock at the bottom, OK, then double-click it again. On the blue
+"Windows protected your PC" window, choose More info, then Run anyway.
+
+
+Words you can add, if you want to
+---------------------------------
+
+To type these, open a window in this folder: click in the address bar at the top of the folder
+window, type cmd, press Enter, then type the line and press Enter.
+
+  install.bat -DryRun        show the plan and the sizes, download nothing
+  install.bat -Ask           answer the four questions yourself, one at a time
+  install.bat -Verify        check an install that already happened, change nothing
+  install.bat -Repair        fetch only the files that are missing or the wrong size
+  install.bat -AllowTight    the drives are tight: use the one that fits anyway
+  install.bat -AllowSlow     the card is below what the engine likes: run it slowly
+  install.bat -Uninstall     list what it made, and with y delete only its own files
+
+On a 12 GB RTX 3060
+-------------------
+
+Expect it to choose the shared memory budgets and the 11 GB four-bit video model, about 41 GB of
+files, and roughly 74 GB free on the drive it picks - the files plus room for one render at a
+time. If no drive has that much room it stops and tells you, before downloading anything; say
+install.bat -DryRun to see the same numbers with nothing downloaded.
+
+A 3060 is a patient card: a short clip takes minutes rather than seconds. If a render fails part
+way through with an out-of-memory message, run install.bat -Ask and take the smaller video model -
+whatever is already downloaded stays where it is.

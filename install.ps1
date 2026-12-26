@@ -6,11 +6,17 @@
 #  verify.ps1.
 #
 #      .\install.ps1                  ask me everything
+#      .\install.ps1 -Auto            decide everything itself, ask nothing (what install.bat does)
 #      .\install.ps1 -DryRun          probe and print the plan, download nothing
 #      .\install.ps1 -Verify          re-check an existing install, change nothing
 #      .\install.ps1 -Repair          fetch only what is missing or the wrong size
 #      .\install.ps1 -Yes -Goal video,upscale -ModelsDir E:\tela\models -Profile auto
 #      .\install.ps1 -Uninstall       list what it made, confirm, remove its own files
+#
+#  -Auto is the path for somebody who does not want to be quizzed: the card, the memory and the
+#  drives are read, the four questions are answered from what was measured, and every decision is
+#  printed with the reason beside it. -Ask (or typing .\install.ps1 in a terminal) asks each one.
+#  One answer can still be forced under -Auto with -Goal, -ModelsDir, -VideoModel or -Profile.
 #
 #  It never installs over the network on our behalf: nothing is hosted here, every
 #  byte comes from the engine's own installer or from Hugging Face, from your
@@ -23,13 +29,16 @@ param(
     [switch]$Verify,
     [switch]$Repair,
     [switch]$Yes,
+    [switch]$Auto,             # decide the four questions from the machine; ask nothing
+    [switch]$Ask,              # the opposite: put every question back on screen (wins over -Auto)
     [switch]$Uninstall,
     [string]$Goal = '',
     [string]$ModelsDir = '',
     [string]$Profile = 'auto',
     [string]$VideoModel = '',          # light (11 GB four-bit) | heavy (19.5 GB int8) | '' = ask
     [string]$EngineHome = '',
-    [switch]$AllowSlow
+    [switch]$AllowSlow,
+    [switch]$AllowTight        # under -Auto, allow a drive that is short of room instead of stopping
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,7 +52,13 @@ foreach ($m in @('prompts', 'probe', 'plan', 'fetch', 'verify')) {
 }
 
 $LogPath = Join-Path $RepoRoot 'install-log.txt'
-Initialize-Ui -AutoYes:$Yes -DryRun:$DryRun -LogPath $LogPath
+# -Auto is the path install.bat takes: read this machine, decide, print what was decided, ask nobody
+# anything. -Ask puts the questions back and WINS, because somebody who typed -Ask in a terminal has
+# said in plain words that they want to choose. -Yes on its own keeps its older meaning - take the
+# printed default without pausing - which is a different thing from deciding.
+$RunAuto = [bool]$Auto
+if ($Ask) { $RunAuto = $false }
+Initialize-Ui -AutoYes:$Yes -Auto:$RunAuto -DryRun:$DryRun -LogPath $LogPath
 # Windows PowerShell 5.1 still defaults to handshakes both GitHub and Hugging Face stopped
 # accepting, which turns a healthy machine into "could not reach the internet". Asked for once here,
 # it covers every download below, including the multi-hour weight pulls.
@@ -108,12 +123,40 @@ Write-Host '    -  no administrator rights, no service, no scheduled task, no fi
 Write-Host '    -  no port open to your network: this is 127.0.0.1 only, with no password'
 Write-Host '    -  no hosting: we store no engine and no model file, and nothing is deleted behind your back'
 Write-Say ('Weights and videos are large: about ' + [string]$Catalog.disk.recommended_free_gb + ' GB free on a fast drive is comfortable.') 'DarkGray'
+if ($script:Ui.Auto) {
+    Write-Say 'Nobody is going to be asked anything. This reads the card, the memory and the drives, answers the four questions from what it measured, and prints each answer with the reason beside it. Nothing is downloaded until the plan is on the screen.' 'Cyan'
+    Write-Say 'To answer them yourself instead: install.bat -Ask' 'DarkGray'
+}
 if (-not (Test-Yes 'Continue?' $false 'go' -OnAutoYes)) { Write-Host 'Stopped, nothing touched.'; exit 0 }
 
 # ---------------------------------------------------------------- probe once
 $Machine = Get-TelaMachine -RepoRoot $RepoRoot -Catalog $Catalog
 if (@($Machine.errors).Count -gt 0) {
     Write-Say ('(a few things on this machine could not be read: ' + ((@($Machine.errors) | Select-Object -First 3) -join '; ') + ' - harmless, it just has less to go on)') 'DarkGray'
+}
+
+# ------------------------------------------- -Auto: the four questions, answered by the machine
+# install.bat runs the setup this way. From here down, nothing asks a person anything: the card, the
+# memory and the drives were read just above, Select-AutoAnswers turns those numbers into the same
+# four answers the questions would have produced, and each step below prints its own answer with the
+# reason under it. Anything forced on the command line (-ModelsDir, -Goal, -VideoModel, -Profile) is
+# handed in and wins over the machine's preference. The one thing that still stops the run is a
+# machine that cannot hold the files at all, and that stop names the free space on every drive.
+$Decided = $null
+if ($script:Ui.Auto) {
+    $autoGoals = @($Goal -split '[, ]+' | Where-Object { $_ })
+    if ($Repair -and @($autoGoals).Count -eq 0) { $autoGoals = @($Catalog.goals | ForEach-Object { [string]$_.id }) }
+    $AutoArgs = @{ Machine = $Machine; Catalog = $Catalog; ModelsDir = $ModelsDir
+                   VideoModel = $VideoModel; GoalIds = $autoGoals; ProfileName = $ProfileAnswer.name }
+    # Switches are only put in the splat when they were actually given, so a false never fights the
+    # function's own default.
+    if ($AllowTight) { $AutoArgs.AllowTight = $true }
+    if ($AllowSlow) { $AutoArgs.AllowSlow = $true }
+    $Decided = Select-AutoAnswers @AutoArgs
+    $ModelsDir = [string]$Decided.models_dir
+    if (-not $Decided.ok -and $Decided.stop_kind -ne 'space') {
+        Stop-Install 'what this machine can run' ([string]$Decided.stop + '  -  ' + [string]$Decided.stop_help) 'What you need'
+    }
 }
 
 # ---------------------------------------------------------------- step 1: GPU
@@ -137,7 +180,14 @@ if ($pick.profile -eq 'too_small') {
     Write-Say '-AllowSlow was given, so continuing with the smallest budgets.' 'Yellow'
     $pick = @{ profile = 'small'; why = '-AllowSlow on a card under the floor' }
 }
-Write-Fact 'profile' ($pick.profile + ' - ' + $pick.why) 'Cyan'
+if ($Decided) {
+    # Decided above, from the card and the memory that were just measured, so it is printed as a
+    # decision with the reason under it rather than as a fact nobody was allowed to influence.
+    $pick = @{ profile = $Decided.profile; why = $Decided.profile_why }
+    Write-Decide 'budgets' $pick.profile $pick.why
+} else {
+    Write-Fact 'profile' ($pick.profile + ' - ' + $pick.why) 'Cyan'
+}
 
 # ------------------------------------------------------------- step 2: RAM/CPU
 Write-Step 2 'Memory and CPU'
@@ -221,6 +271,15 @@ if (-not $ModelsDir) {
 if (-not [string]$ModelsDir) {
     Stop-Install 'where the files go' 'no folder was given, and nothing on this machine could be read to suggest one.' 'What you need'
 }
+if ($Decided) {
+    # The drive list is still on the screen above, so the decision can be read against it: which
+    # drive was taken, what it has free, and what the files plus the engine's scratch will want.
+    Write-Decide 'model files go' $ModelsDir $Decided.dir_why
+    if ($Decided.free_gb -ge 0) {
+        Write-Fact 'room there' ($Decided.free_gb.ToString() + ' GB free, about ' + $Decided.need_gb.ToString() + ' GB wanted - ' + $Decided.estimate_gb.ToString() + ' GB of files plus room for one render at a time') 'DarkGray'
+    }
+    if ($Decided.dir_warning) { Write-Warn ([string]$Decided.dir_warning) }
+}
 $chosenLetter = ''
 if (Test-Path Variable:letter) { $chosenLetter = [string]$letter }
 $folderLetter = (Get-PathQualifier -Path $ModelsDir).TrimEnd(':')
@@ -278,6 +337,18 @@ if (-not $DryRun -and (Test-Path -LiteralPath $ModelsDir)) {
     }
 }
 
+# The stock of model files taken during the probe was of the folder the last run recorded. If the
+# answer above is a different folder - chosen from the drive list, or chosen by -Auto on a drive with
+# more room - then that stock belongs to a different folder, and every file in it would be priced as
+# missing and downloaded twice. So the folder that is really going to be written to gets counted here,
+# before the plan and before the copy step below.
+$invWas = [string]$Machine.inventory_dir
+if ($invWas) {
+    $a = $invWas.TrimEnd('\', '/').ToLower()
+    $b = ([string]$ModelsDir).TrimEnd('\', '/').ToLower()
+    if ($a -ne $b) { $Machine.inventory = Get-ModelsInventory -ModelsDir $ModelsDir -Catalog $Catalog }
+}
+
 # ---------------------------------------------------------------- step 4: goal
 Write-Step 4 'What you want to make'
 $goalItems = @()
@@ -289,8 +360,16 @@ foreach ($g in @($Catalog.goals)) {
     }
     $goalItems += @{ id = $g.id; label = $g.label; detail = $g.detail; gb = $g.gb; on = $on }
 }
-$Goals = Select-FromList -Title 'Tick what you want. Each line says what it costs.' -Items $goalItems -Multi -Key 'goals'
-if (@($Goals).Count -eq 0) { Write-Warn 'nothing ticked, so only the files the engine needs to boot will be fetched.' }
+if ($Decided) {
+    # Chosen from what this machine measured, and printed with its price so the line can be argued
+    # with: -Goal video,upscale narrows it again, install.bat -Ask puts the tick-boxes back.
+    $Goals = @($Catalog.goals | Where-Object { @($Decided.goal_ids) -contains [string]$_.id })
+    $labels = @($Goals | ForEach-Object { ([string]$_.label) + '  ' + [string]$_.gb + ' GB' })
+    Write-Decide 'you want to make' ($labels -join '   |   ') $Decided.goals_why
+} else {
+    $Goals = Select-FromList -Title 'Tick what you want. Each line says what it costs.' -Items $goalItems -Multi -Key 'goals'
+    if (@($Goals).Count -eq 0) { Write-Warn 'nothing ticked, so only the files the engine needs to boot will be fetched.' }
+}
 if ($Machine.comfy.found) {
     Write-Fact 'ComfyUI' ('found at ' + (@($Machine.comfy.paths)[0]) + '   (detected only - this installer never touches it)') 'DarkGray'
     Write-Warn 'close ComfyUI while a render runs: one engine per graphics card, and the two fight over the same memory.'
@@ -304,6 +383,12 @@ if ($Machine.comfy.found) {
 Write-Host ''
 $vmDefault = [string]$Catalog.video_model.default_for.($pick.profile)
 if ($VideoModel -and $VideoModel -notin @('light', 'heavy')) { Write-Warn ('-VideoModel ' + $VideoModel + ' is not a name I know: taking light or heavy.') }
+if ($Decided) {
+    # Decided with the rest, from the size of the card. Both pairs do the same jobs; the rule for
+    # which one a machine gets is the catalog's, in one place, and it is printed below like any other
+    # answer so it can be checked against the plan.
+    $vmDefault = $Decided.video_model
+}
 $vmPreset = if ($VideoModel -in @('light', 'heavy')) { $VideoModel } else { $vmDefault }
 $vmItems = @()
 foreach ($o in @($Catalog.video_model.options)) {
@@ -311,18 +396,52 @@ foreach ($o in @($Catalog.video_model.options)) {
     if ($o.id -eq $vmDefault) { $det = 'recommended for your card. ' + $det }
     $vmItems += @{ id = $o.id; label = $o.label; detail = $det; gb = $o.gb; on = ($o.id -eq $vmPreset) }
 }
-$vmSel = Select-FromList -Title ([string]$Catalog.video_model.question) -Items $vmItems -Key 'video_model'
-$VideoModel = $(if (@($vmSel).Count -gt 0) { [string](@($vmSel)[0].id) } else { $vmPreset })
+if ($Decided) {
+    $VideoModel = $vmPreset
+} else {
+    $vmSel = Select-FromList -Title ([string]$Catalog.video_model.question) -Items $vmItems -Key 'video_model'
+    $VideoModel = $(if (@($vmSel).Count -gt 0) { [string](@($vmSel)[0].id) } else { $vmPreset })
+}
 $vmOpt = $null
 foreach ($o in @($Catalog.video_model.options)) { if ($o.id -eq $VideoModel) { $vmOpt = $o } }
-if ($vmOpt -and [string]$vmOpt.warning -and $VideoModel -eq 'heavy') {
+if ($Decided) {
+    $vmLabel = $(if ($vmOpt) { [string]$vmOpt.label } else { $VideoModel })
+    $vmGb = $(if ($vmOpt) { '   ' + [string]$vmOpt.gb + ' GB' } else { '' })
+    Write-Decide 'video model' ($vmLabel + $vmGb) $Decided.video_why
+}
+$machinePickedHeavy = ($Decided -and [string]$Decided.video_model -eq 'heavy')
+if ($vmOpt -and [string]$vmOpt.warning -and $VideoModel -eq 'heavy' -and -not $machinePickedHeavy) {
+    # That warning is for a card that cannot hold the pair. When the machine took the big files
+    # because the card is big enough, the same sentence reads like an apology for a choice nobody
+    # made - so it stays for a person answering in -Ask, and for a forced -VideoModel heavy on a
+    # card the catalog would have given the four-bit pair to.
     Write-Warn ([string]$vmOpt.warning)
 }
 Write-Say ([string]$Catalog.video_model.note) 'DarkGray'
 
 # ----------------------------------------------------------- step 5: reuse
 Write-Step 5 'Already downloaded somewhere?'
-$have = Read-Answer 'Do another PC or a folder already hold these weights? Type that folder, or press Enter for no.' '' 'reuse'
+$have = ''
+if ($Decided) {
+    # Nobody is asked whether another PC already holds these weights. What can be seen is said out
+    # loud instead: what this folder already has, because that is the download being skipped, and the
+    # two ways of reaching a copy that lives somewhere else - printed once, not asked about.
+    $invRows = @($Machine.inventory.present)
+    if (@($invRows).Count -gt 0) {
+        $invGb = 0.0
+        foreach ($r in $invRows) { try { $invGb += [double]$r.gb } catch { } }
+        Write-Say ('reusing ' + @($invRows).Count + ' file(s), ' + [math]::Round($invGb, 1).ToString() + ' GB, already in ' + $ModelsDir + ' - those are not downloaded again.') 'White'
+    } else {
+        Write-Say ('nothing to reuse: no weights are in ' + $ModelsDir + ' yet, so everything on the plan is fetched fresh.') 'DarkGray'
+    }
+    Write-Say 'If another PC has them: copy that folder across, or plug in the drive they are on, then run this again - it sees the files and skips that download.' 'DarkGray'
+    Write-Say 'install.bat -Ask asks this question and will copy from a folder you name.' 'DarkGray'
+    # Everything else the machine said, in one place, after the four decisions it came from: the
+    # memory that is short, the drive Windows shares, what was left out and why.
+    foreach ($n in @($Decided.notes)) { Write-Warn ([string]$n) }
+} else {
+    $have = Read-Answer 'Do another PC or a folder already hold these weights? Type that folder, or press Enter for no.' '' 'reuse'
+}
 if (Test-DecliningAnswer $have) { $have = '' }
 if ($have -and -not (Test-FolderAnswer $have)) {
     # The question ends "or press Enter for no", and plenty of people type the no instead. A folder
@@ -366,7 +485,14 @@ if ($Machine.engine.found) {
     foreach ($o in @($Machine.engine.other)) { Write-Warn ('another copy in ' + $o + ' - the one above is the one the launcher will use') }
 } else {
     Write-Say 'No engine on this machine yet.' 'White'
-    Write-Say ('It is third-party software under the Business Source License, downloaded from its own site by you, at your request. We keep no copy.') 'DarkGray'
+    if ($script:Ui.Auto) {
+        # The licence sentence stays, and so do the two printed lines: nobody is asked to agree to
+        # third-party software and then left wondering what was installed. Under -Auto the consent is
+        # given by the setup instead of by a person, so the printout is what they can hold it to.
+        Write-Say 'It is third-party software under the Business Source License, from its own site, and we keep no copy. Nobody was asked first, so the exact lines are printed below and written to install-log.txt.' 'DarkGray'
+    } else {
+        Write-Say ('It is third-party software under the Business Source License, downloaded from its own site by you, at your request. We keep no copy.') 'DarkGray'
+    }
     # One yes, two printed lines. Piping a URL straight into a shell gives a single exit code and no way
     # to tell a blocked download from a refused script: on the first real run this died in three seconds
     # and left nothing in the log but the number. So the script is fetched to a file first, checked that
@@ -546,6 +672,11 @@ Write-Host ('    finished videos land in ' + (Join-Path $RepoRoot 'output'))
 Write-Host '    the first video is the slow one: the weights load from disk, then they are cached'
 Write-Fact 're-check later' "$RepoRoot\install.ps1 -Verify".Replace("$RepoRoot\", '.\') 'DarkGray'
 Write-Fact 'the manual path' 'docs\INSTALL.md, which stays correct whatever this installer does' 'DarkGray'
+if ($Decided) {
+    # Say it once at the end as well as at the start: this run asked nothing, so anything that needs
+    # changing is a decision to argue with, and each one is in the log with its reason.
+    Write-Say 'Nothing was asked on the way here. Every decision is in install-log.txt with the reason beside it, and install.bat -Ask asks them all again if you want to change one.' 'DarkGray'
+}
 if ($bad -gt 0) { Write-Say ($bad.ToString() + ' check(s) above still need attention.') 'Yellow'; exit 2 }
 if ($DryRun) { Write-Say 'Dry run finished: nothing was downloaded or written.' 'Cyan'; exit 0 }
 Write-Say 'Everything checked out. Have fun with it.' 'Green'

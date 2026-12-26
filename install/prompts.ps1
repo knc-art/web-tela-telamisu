@@ -15,6 +15,7 @@
 
 $script:Ui = @{
     AutoYes        = $false
+    Auto           = $false
     DryRun         = $false
     NonInteractive = $false
     LogPath        = ''
@@ -24,8 +25,13 @@ $script:Ui = @{
 }
 
 function Initialize-Ui {
-    param([switch]$AutoYes, [switch]$DryRun, [string]$LogPath)
+    param([switch]$AutoYes, [switch]$Auto, [switch]$DryRun, [string]$LogPath)
     $script:Ui.AutoYes = [bool]$AutoYes
+    # Auto is the no-questions path: every answer comes from Select-AutoAnswers in probe.ps1 and is
+    # printed WITH its reason, rather than a printed default being quietly taken. It implies AutoYes,
+    # because everything downstream that hesitates has to be told not to.
+    $script:Ui.Auto    = [bool]$Auto
+    if ($script:Ui.Auto) { $script:Ui.AutoYes = $true }
     $script:Ui.DryRun  = [bool]$DryRun
     $script:Ui.NonInteractive = $false
     try { $script:Ui.NonInteractive = [Console]::IsInputRedirected } catch { $script:Ui.NonInteractive = -not [Environment]::UserInteractive }
@@ -33,7 +39,7 @@ function Initialize-Ui {
     if ($LogPath) {
         $stamp = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
         try {
-            Add-Content -LiteralPath $LogPath -Value "$stamp  install run started (AutoYes=$([bool]$AutoYes) DryRun=$([bool]$DryRun))" -Encoding UTF8
+            Add-Content -LiteralPath $LogPath -Value "$stamp  install run started (Auto=$([bool]$Auto) AutoYes=$([bool]$AutoYes) DryRun=$([bool]$DryRun))" -Encoding UTF8
         } catch { Write-Host ('    (cannot write ' + $LogPath + ' - continuing without a log: ' + $_.Exception.Message + ')') -ForegroundColor Yellow }
     }
 }
@@ -77,6 +83,44 @@ function Write-Fact {
     Write-Host ('    ' + $Label.PadRight(16) + $Value) -ForegroundColor $Colour
 }
 
+function Write-Decide {
+    <# A decision the installer made instead of asking, printed WITH the reason beside it.
+       This is the whole difference between -Auto and -Yes: -Yes takes the printed default without
+       asking, -Auto decides from what the probe measured and says why. A machine that decides in
+       silence cannot be told apart from one that guessed, so the reason is not decoration. #>
+    param([string]$Label, [string]$Value, [string]$Why = '')
+    Write-Host ('    decided  ' + $Label + ': ' + $Value) -ForegroundColor White
+    if ($Why) { Write-Host ('             ' + $Why) -ForegroundColor DarkGray }
+    Write-InstallLog ('decided: ' + $Label + ' = ' + $Value + '  (' + $Why + ')')
+}
+
+function Write-Assumed {
+    <# One line for an answer nobody typed. Under -Auto there was no question to have assumed an
+       answer to - the questions were replaced by decisions, each printed by Write-Decide with its
+       reason - so nothing is added here beyond the log line. Under -Yes the sentence stays on screen,
+       because there a printed default really was taken without asking, and saying so out loud is the
+       honest half of that mode. #>
+    param([string]$Text)
+    if ($script:Ui.Auto) { Write-InstallLog ('no-question answer: ' + $Text); return }
+    Write-Say ('(assumed) ' + $Text) 'DarkGray'
+}
+
+function Write-HostList {
+    <# Select-FromList prints its whole menu before it looks at the mode. Under -Auto nobody is going
+       to pick from it, and a list of options with no question attached is how a run starts looking
+       like it wants something from you, so the menu is not printed in that mode. #>
+    param($Items)
+    if ($script:Ui.Auto) { return }
+    $i = 0
+    foreach ($it in $Items) {
+        $i++
+        $mark = if ($it.on) { '[x]' } else { '[ ]' }
+        $cost = if ($it.gb -and [double]$it.gb -gt 0) { '   ~' + $it.gb + ' GB' } else { '' }
+        Write-Host ('      ' + $i.ToString().PadLeft(2) + ' ' + $mark + '  ' + $it.label + $cost) -ForegroundColor White
+        if ($it.detail) { Write-Host ('          ' + $it.detail) -ForegroundColor DarkGray }
+    }
+}
+
 function Write-Warn {
     param([string]$Text)
     Write-Say ("! " + $Text) 'Yellow'
@@ -113,7 +157,7 @@ function Read-Answer {
     if ($Key -and $script:Ui.Answers.ContainsKey($Key)) { return $script:Ui.Answers[$Key] }
     $answer = $Default
     if ($script:Ui.AutoYes) {
-        Write-Say ("(assumed) " + $Question + '  ->  ' + $(if ($Default) { $Default } else { '(blank)' })) 'DarkGray'
+        Write-Assumed ($Question + '  ->  ' + $(if ($Default) { $Default } else { '(blank)' }))
         $script:Ui.Assumed += $Question
     } elseif ($script:Ui.NonInteractive) {
         Test-Interactive | Out-Null
@@ -175,7 +219,7 @@ function Read-Folder {
     if ($Key -and $script:Ui.Answers.ContainsKey($Key)) { return $script:Ui.Answers[$Key] }
     $answer = $Default
     if ($script:Ui.AutoYes) {
-        Write-Say ("(assumed) " + $Question + '  ->  ' + $(if ($Default) { $Default } else { '(blank)' })) 'DarkGray'
+        Write-Assumed ($Question + '  ->  ' + $(if ($Default) { $Default } else { '(blank)' }))
         $script:Ui.Assumed += $Question
     } elseif ($script:Ui.NonInteractive) {
         Test-Interactive | Out-Null
@@ -221,7 +265,17 @@ function Test-Yes {
     if ($script:Ui.AutoYes) {
         $yes = $Default
         if ($OnAutoYes) { $yes = $true }
-        Write-Say ("(assumed " + $(if ($yes) { 'yes' } else { 'no' }) + ") " + $Question) 'DarkGray'
+        if ($script:Ui.Auto) {
+            # Under -Auto there is no question to assume an answer for, and a screen full of
+            # "(assumed yes) Do you want to continue?" is exactly the noise this mode exists to
+            # remove. The decisions that matter are printed by Write-Decide; a silent NO is the one
+            # thing that would read as a bug, so that is still said out loud, and both answers go
+            # into install-log.txt, where a run can be read back afterwards.
+            if (-not $yes) { Write-Say ('(skipped) ' + $Question) 'DarkGray' }
+            Write-InstallLog ('no-question answer: ' + $(if ($yes) { 'yes' } else { 'no' }) + '  (' + $Question + ')')
+        } else {
+            Write-Say ("(assumed " + $(if ($yes) { 'yes' } else { 'no' }) + ") " + $Question) 'DarkGray'
+        }
         $script:Ui.Assumed += $Question
     } elseif ($script:Ui.NonInteractive) {
         Test-Interactive | Out-Null
@@ -244,7 +298,7 @@ function Read-Choice {
     if ($Key -and $script:Ui.Answers.ContainsKey($Key)) { return $script:Ui.Answers[$Key] }
     $answer = $Default
     if ($script:Ui.AutoYes) {
-        Write-Say ("(assumed) " + $Question + '  ->  ' + $(if ($Default) { $Default } else { '(blank)' })) 'DarkGray'
+        Write-Assumed ($Question + '  ->  ' + $(if ($Default) { $Default } else { '(blank)' }))
         $script:Ui.Assumed += $Question
     } elseif ($script:Ui.NonInteractive) {
         Test-Interactive | Out-Null
@@ -264,20 +318,18 @@ function Select-FromList {
         $ids = @($script:Ui.Answers[$Key] -split ',' | Where-Object { $_ })
         return @($Items | Where-Object { $ids -contains $_.id })
     }
-    Write-Say $Title 'White'
-    $i = 0
-    foreach ($it in $Items) {
-        $i++
-        $mark = if ($it.on) { '[x]' } else { '[ ]' }
-        $cost = if ($it.gb -and [double]$it.gb -gt 0) { '   ~' + $it.gb + ' GB' } else { '' }
-        Write-Host ("      " + $i.ToString().PadLeft(2) + ' ' + $mark + '  ' + $it.label + $cost) -ForegroundColor White
-        if ($it.detail) { Write-Host ('          ' + $it.detail) -ForegroundColor DarkGray }
+    # Under -Auto neither the question nor its menu appears: the answer comes from what the machine
+    # measured and is printed by Write-Decide, and a menu with no question attached to it only looks
+    # like the run is waiting for somebody who was told there would be no questions.
+    if (-not $script:Ui.Auto) {
+        Write-Say $Title 'White'
+        Write-HostList $Items
     }
     $chosen = @()
     if ($Multi) {
         if ($script:Ui.AutoYes) {
             $chosen = @($Items | Where-Object { $_.on })
-            Write-Say '(assumed: the boxes already ticked)' 'DarkGray'
+            Write-Assumed ($Title + ': the boxes already ticked')
             $script:Ui.Assumed += $Title
         } elseif ($script:Ui.NonInteractive) {
             Test-Interactive | Out-Null
@@ -399,7 +451,13 @@ function Invoke-ConsentedCommand {
     if ($script:Ui.DryRun) {
         Write-Say '(dry run: shown, not run)' 'DarkGray'
     } elseif ($script:Ui.AutoYes) {
-        Write-Say '(assumed yes: this is what -Yes agreed to)' 'DarkGray'
+        if ($script:Ui.Auto) {
+            # The command above is still printed in full before it runs, and it is still in
+            # install-log.txt afterwards. What -Auto drops is the pause, not the record.
+            Write-Say '(running it now - the setup decided this so you were not asked)' 'DarkGray'
+        } else {
+            Write-Say '(assumed yes: this is what -Yes agreed to)' 'DarkGray'
+        }
         $go = $true
         $script:Ui.Assumed += $Title
     } else {

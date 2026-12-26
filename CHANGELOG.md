@@ -14,13 +14,23 @@ point of the list is that every item is a bug somebody could actually hit on a s
 
 ### Added
 
-- **One-click setup**: double-click `install.bat`. It measures the graphics card, memory and drives,
-  asks where the weights should live and what you want to make, then prints one plain-English plan —
-  every file with its size, the free space afterwards, the exact commands — and waits for a single
-  *Start*. `install.ps1 -DryRun` shows the plan and stops; `-Verify` re-checks an existing install;
-  `-Repair` asks the questions again; `-Uninstall` deletes the two small files the installer
+- **One-click setup**: double-click `install.bat`. It measures the graphics card, memory and drives and
+  decides by itself the four things it used to ask about — which drive the weights go on, what you want
+  to make, which video model this card can hold, and how much memory the engine may use — printing each
+  decision with the rule and the number behind it, then one plain-English plan: every file with its
+  size, the free space afterwards, the exact commands. Nothing is put to you. `install.bat -Ask` puts
+  those four back on screen, one at a time, for the person who wants to choose; both modes ask the same
+  function, so an answer does not depend on which mode you used. `install.ps1 -DryRun` shows the plan
+  and stops; `-Verify` re-checks an existing install;
+  `-Repair` fetches only what is missing or the wrong size; `-Uninstall` deletes the two small files the installer
   writes, after a typed `y`, and lists
   every folder it did not create without touching it.
+- A machine that cannot run this is **stopped before the first byte**, with the measurement that failed
+  spelled out and the switch that overrules it: no drive with room (`-AllowTight`), a card below the
+  engine's floor (`-AllowSlow`), too little memory for the budgets it would have to write.
+- [`START-HERE.txt`](START-HERE.txt) — the double-click on one page, for a PC set up by hand: what the
+  installer decides, where `install-log.txt` is, how to unblock a folder Windows distrusts because it
+  came from another computer, and what a 12 GB card should expect to see.
 - Third-party installs are **run here, not pasted at you**: the engine's own installer and `winget`
   are printed in full, with the URL they come from, and executed only after a `y`. The engine's
   installer is fetched into a file and run from that file, so a failure can say whether the download,
