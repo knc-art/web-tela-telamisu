@@ -17,7 +17,7 @@ function Write-Host {
 }
 function T { param([string]$s) [Console]::WriteLine($s) }
 Remove-Item -LiteralPath (Join-Path $env:TEMP 'tela_space_log.txt') -Force -ErrorAction SilentlyContinue
-Initialize-Ui -LogPath (Join-Path $env:TEMP 'tela_space_log.txt')
+Initialize-Ui -LogPath (Join-Path $env:TEMP 'tela_space_log.txt') -Verbose
 $script:Ui.NonInteractive = $true
 $script:Ui.DryRun = $true
 

@@ -125,7 +125,9 @@ $script:Goals = @($Cat.goals | Where-Object { @('video', 'stills', 'upscale') -c
 Check 'the small fake catalog still has the rows a second run turns on or off' (($kept.Count -eq 8) -and (@($script:Goals).Count -eq 3)) ('kept ' + $kept.Count + ' files, ' + @($script:Goals).Count + ' goals')
 Check 'a complete file in this test is a few megabytes, not gigabytes' (($script:FakeBytes -gt 1MB) -and ($script:FakeBytes -lt 64MB)) ($script:FakeBytes.ToString() + ' bytes')
 
-Initialize-Ui -LogPath $log
+Initialize-Ui -LogPath $log -Verbose
+# Verbose on purpose: this test asserts on what the screen said, and a calm-mode run deliberately
+# says less than it used to. What the calm screen shows is checked below, by switching it off.
 $script:Ui.NonInteractive = $false        # answers come from the queue below, like every other test
 $script:Ui.DryRun = $false
 $script:Ui.AutoYes = $false
@@ -204,7 +206,7 @@ foreach ($r in @($p2.direct)) { $rowSum2 += [double]$r.gb }
 Check 'a half file is counted once, so the quoted total does not double' (([double]$p2.total_gb -eq [double]$p1.total_gb) -and ($rowSum2 -gt 0)) ('total ' + $p2.total_gb + ' against ' + $p1.total_gb + ', sum of what it wants back ' + $rowSum2)
 $script:Downloaded = 0
 $null = Printed-Lines
-$r2 = Install-Weights -Plan $p2 -Machine $ma2 -Catalog $Cat
+$r2 = Install-Weights -Plan $p2 -Machine $ma2 -Catalog $Cat -LogPath $log
 $printed2 = Printed-Lines
 Check 'the second run fetches the one broken file and nothing else' (([int]$r2.done -eq 1) -and ($script:Downloaded -eq 1)) ('done ' + $r2.done + ', requests ' + $script:Downloaded)
 Check 'it says so in the same words a person would use' (((@($printed2 | Where-Object { $_ -like '*skipped, already there*' }).Count -gt 0) -and (@($printed2 | Where-Object { $_ -like '*everything the plan asked for is in place*' }).Count -eq 1))) ('skipped lines: ' + @($printed2 | Where-Object { $_ -like '*skipped, already there*' }).Count)
@@ -229,13 +231,25 @@ $null = Show-Plan -Plan $p3 -Machine $ma3 -Goals $script:Goals
 $printed3 = Printed-Lines
 $skipCount = @($printed3 | Where-Object { $_ -like '*(skip)*' }).Count
 Check 'the plan the second run shows marks every file as a skip' ($skipCount -eq [int]$st3['already here']) ($skipCount.ToString() + ' skip lines against ' + ([string]$st3['already here']) + ' rows marked already here')
+# And the same plan in calm mode, which is what install.bat actually shows: the rows are folded into
+# one line and the table goes to the log, so the counts have to survive the fold.
+$script:Ui.Verbose = $false
+$null = Printed-Lines
+$null = Show-Plan -Plan $p3 -Machine $ma3 -Goals $script:Goals
+$printed3c = Printed-Lines
+$folded = ((@($printed3c) -join "`n") -match '6 already on this machine')
+Check 'in calm mode the plan folds the skips into one line instead of a table' ($folded -and (@($printed3c | Where-Object { $_ -like '*(skip)*' }).Count -eq 0)) ('folded: ' + $folded + ', skip rows left: ' + @($printed3c | Where-Object { $_ -like '*(skip)*' }).Count)
+$logTxt2 = (Get-Content -LiteralPath $log -Raw)
+$loggedSkips = @([regex]::Matches($logTxt2, 'already here')).Count
+Check 'and the folded rows are all still in install-log.txt' ($loggedSkips -ge [int]$st3['already here']) ($loggedSkips.ToString() + ' already-here rows logged against ' + ([string]$st3['already here']) + ' on screen')
+$script:Ui.Verbose = $true
 Check 'the second plan never offers a download' ((-not ((@($printed3) -join "`n") -match 'to fetch')) -and (-not ((@($printed3) -join "`n") -match 'wrong size'))) 'no to-fetch rows on screen'
 Check 'the second plan says it has nothing left to get' ((@($printed3 | Where-Object { $_ -match 'to get\s+0 GB' }).Count -eq 1)) ('to-get line: ' + ((@($printed3 | Where-Object { $_ -like '*to get*' }) -join ' / ')))
 Check 'and it still says what the whole setup costs' ((@($printed3 | Where-Object { $_ -match ([string]$p3.total_gb + ' GB for everything') }).Count -eq 1)) ('total line printed for ' + $p3.total_gb + ' GB')
 
 $script:Downloaded = 0
 $null = Printed-Lines
-$r3 = Install-Weights -Plan $p3 -Machine $ma3 -Catalog $Cat
+$r3 = Install-Weights -Plan $p3 -Machine $ma3 -Catalog $Cat -LogPath $log
 $printed4 = Printed-Lines
 Check 'the second run downloads nothing at all' (($script:Downloaded -eq 0) -and ([int]$r3.done -eq 0) -and (@($r3.failed).Count -eq 0)) ('requests ' + $script:Downloaded + ', done ' + $r3.done + ', failed ' + (@($r3.failed) -join ','))
 Check 'the second run finishes without a single warning' ((@($printed4 | Where-Object { $_ -like '*did not finish*' }).Count -eq 0) -and (@($printed4 | Where-Object { $_ -like '*everything the plan asked for is in place*' }).Count -eq 1)) 'nothing failed'

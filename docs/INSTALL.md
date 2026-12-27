@@ -527,6 +527,11 @@ and paste, in this order: what you expected, what you saw, the exact wording of 
 the JSON from `/healthz` and `/doctor`, plus your graphics card, RAM and free disk. That is usually
 enough for someone to answer without twenty questions back.
 
+If *the installer itself* is behaving oddly - too chatty, or a detail you want to read for
+someone - `install.bat -Verbose` prints everything it does: every file it skipped, the whole plan
+table, and every command's full output as it runs. The quiet default keeps only the decisions and
+their reasons, and the same words still land in `install-log.txt` and `install-run.log`.
+
 Problems *inside* the engine — a CUDA error, a weight that will not load, a render that looks wrong
 at the pixel level — belong to [sfumato-ai/tela](https://github.com/sfumato-ai/tela), because that
 is where the behaviour lives. Telamisu's job is to report the state honestly; if `/doctor` says one

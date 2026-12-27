@@ -52,6 +52,7 @@ window, type cmd, press Enter, then type the line and press Enter.
   install.bat -AllowTight    the drives are tight: use the one that fits anyway
   install.bat -AllowSlow     the card is below what the engine likes: run it slowly
   install.bat -Uninstall     list what it made, and with y delete only its own files
+  install.bat -Verbose     every detail on screen instead of the summary
 
 On a 12 GB RTX 3060
 -------------------

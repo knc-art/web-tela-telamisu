@@ -53,6 +53,32 @@ Case 'nothing installed, line 2 = w4a8'    @()             @('dedicated', 'w4a8'
 Case 'line 2 is not a model we can boot'   @($Int8)        @('dedicated', 'bf16') 'one format is enough' 'not a model this launcher can boot' 'note' $null
 Case 'no profile.txt at all'               @($Int8)        @()                    'one format is enough' 'not written yet' $null @('which video model')
 
+Write-Host ''
+Write-Host '== the ComfyUI row =='
+# The test PC's video half worked and the page's image mode 503'd with nothing said at install
+# time: the report has to say so, when the probe asked and when it did not.
+$cm = Join-Path $Root 'm_comfy'
+$cr = Join-Path $Root 'r_comfy'
+New-Item -ItemType Directory -Path $cm -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $cr 'hub') -Force | Out-Null
+$base = @{ engine = @{ found = $false; exe = $null }; disks = @() }
+$mNC  = @{} + $base; $mNC.comfy  = @{ found = $false; paths = @() }
+$mFC  = @{} + $base; $mFC.comfy  = @{ found = $true;  paths = @((Join-Path $Root 'ComfyUI_windows_portable')) }
+$rowsNone = @(Get-VerifyReport -Machine $base -Catalog $cat -ModelsDir $cm -Profile 'dedicated' -RepoRoot $cr)
+$rowsMiss = @(Get-VerifyReport -Machine $mNC  -Catalog $cat -ModelsDir $cm -Profile 'dedicated' -RepoRoot $cr)
+$rowsHave = @(Get-VerifyReport -Machine $mFC  -Catalog $cat -ModelsDir $cm -Profile 'dedicated' -RepoRoot $cr)
+$rowNone = @($rowsNone | Where-Object { $_.label -eq 'ComfyUI (image buttons)' })
+$rowMiss = @($rowsMiss | Where-Object { $_.label -eq 'ComfyUI (image buttons)' })
+$rowHave = @($rowsHave | Where-Object { $_.label -eq 'ComfyUI (image buttons)' })
+function Extra {
+    param([string]$name, [bool]$cond, [string]$got)
+    $script:n++
+    if ($cond) { Write-Host ('    PASS  ' + $name) } else { Write-Host ('    FAIL  ' + $name + '   got: ' + $got); $script:fails++ }
+}
+Extra 'a machine nobody probed has no ComfyUI row' ($rowNone.Count -eq 0) ($rowNone.Count)
+Extra 'a missing ComfyUI is a note that says what to do' ($rowMiss.Count -eq 1 -and $rowMiss[0].verdict -eq 'note' -and ($rowMiss[0].detail -like '*INSTALL.md*')) (($rowMiss | ForEach-Object { $_.verdict + ': ' + $_.detail }) -join '; ')
+Extra 'a found ComfyUI is ok and says where' ($rowHave.Count -eq 1 -and $rowHave[0].verdict -eq 'ok' -and ($rowHave[0].detail -like '*ComfyUI_windows_portable*')) (($rowHave | ForEach-Object { $_.verdict + ': ' + $_.detail }) -join '; ')
+
 Remove-Item -LiteralPath $Root -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ''
 Write-Host $(if ($fails -eq 0) { 'VERIFY ROWS: all ' + $script:n + ' cases as expected' } else { 'VERIFY ROWS: ' + $fails + ' FAILED' })

@@ -117,9 +117,34 @@ is left afterwards, 51 on which memory budgets a card gets and whether both side
 warns on stderr). No install has been completed by it yet and it has not seen a card under 24 GB.
 The limits are listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
 
+- **The installer speaks quietly now.** One line per step, decisions with the reason and number
+  behind them, and the engine's own output only when it fails - the last of what it said is repeated
+  on screen and the whole of it is in `install-run.log`. `install.ps1 -Verbose` (or
+  `install.bat -Verbose`) prints everything: every decision line, the full plan table, each file
+  skipped, every child command echoed as it runs.
+
 ### Fixed
 
-- **A typed `y` became a folder on the system drive.** Asked *"Folder on C: for the model files
+- **A pull that died at 63 minutes left the machine half-installed, and the log said `exit code 1`.**
+  Reported from a real install: the engine's pull ran for over an hour and exited 1 with one text
+  encoder still missing, the only trace was the exit code, and a person finished the job with two
+  hand-run `curl` commands. The pull's output is now kept in `install-run.log` while it runs, the
+  screen repeats the last of it when a pull fails, and the exit code is finally counted at all -
+  the loop that built the commands always returned ok. The stage also finishes the job itself now:
+  missing files are fetched directly, by the same route that resumes, the ones the pull already
+  placed are left alone, and a tier completed that way is dropped from the failure list. A pull the
+  person *declined* at the consent question is not a failure and triggers no fallback. 5 new checks.
+
+- **The two still-image buttons greyed themselves out with no explanation.** A machine installed for
+  video got a ComfyUI-free everything, an image button was pressed, and `/image/render` answered
+  503 - ComfyUI was simply not installed, and nothing at install time had said it was a thing that
+  exists. The goals question and the end of the install now say the image buttons need ComfyUI
+  (`docs/INSTALL.md` section 10), `-Verify` reports whether it was found, and both 503 messages on
+  the page name the fix and the location it looked in.
+
+- **Too much of the install was screen for a person who reads a plan, not a log.** Per-file skip
+  lines, the full plan table, the engine's own chatter: all still there, all now behind `-Verbose`,
+  with the same words in `install-log.txt` and `install-run.log` when not. `y` became a folder on the system drive.** Asked *"Folder on C: for the model files
   `[C:\tela\models]`"*, a person who answers `y` means *yes* — and the installer read any answer as a
   path. It made a folder literally named `y`, resolved it onto whichever drive the repository happened
   to sit on, planned the weights there, and moved the spill folder after it. A folder question now reads

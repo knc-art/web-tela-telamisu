@@ -29,7 +29,9 @@ $root = Join-Path $scratch 'tela_selftest_fetch'
 if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
 New-Item -ItemType Directory -Path $root -Force | Out-Null
 if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
-Initialize-Ui -LogPath $log
+# Verbose, because these checks assert on what the stage prints. Calm mode hides the per-file list
+# on purpose; that half is checked at the end of this section by switching it off again.
+Initialize-Ui -LogPath $log -Verbose
 
 $fails  = 0
 $checks = 0
@@ -67,8 +69,8 @@ function Check {
     else { $script:fails++; T ('  FAIL  ' + $What) }
 }
 function Row {
-    param([string]$Id, [string]$Label, [double]$Gb, [string]$Path, [string]$State = '')
-    return [pscustomobject]@{ id = $Id; label = $Label; gb = $Gb; path = $Path; state = $State }
+    param([string]$Id, [string]$Label, [double]$Gb, [string]$Path, [string]$State = '', [string]$Tier = '')
+    return [pscustomobject]@{ id = $Id; label = $Label; gb = $Gb; path = $Path; state = $State; tier = $Tier }
 }
 $cat = [pscustomobject]@{
     size_tolerance = 0.03
@@ -158,7 +160,7 @@ Check 'declining the pull skips it and runs nothing' (-not $r -and ((Get-Content
 $script:Ui.AutoYes = $true
 $engineExe = 'this-engine-does-not-exist-tela.exe'
 $shownLine = '"' + $engineExe + '" pull video --yes --gpu auto'
-$r = Update-PullCommands -Tiers @('video') -Exe $engineExe -Quant @() -ModelsDir ''
+$r = Update-PullCommands -Tiers @('video') -Exe $engineExe -Quant @() -ModelsDir '' -LogPath $log
 $printed = (Printed-Lines) -join "`n"
 $cmd = $script:Ui.Commands[@($script:Ui.Commands).Count - 1]
 $logtxt = Get-Content -LiteralPath $log -Raw
@@ -181,12 +183,57 @@ $plan2 = [pscustomobject]@{
 }
 $script:Ui.DryRun = $true
 $script:FakeWrite = $false      # were a dry run to download, it would write nothing and fail loudly
-$res = Install-Weights -Plan $plan2 -Machine @{} -Catalog $cat
+$res = Install-Weights -Plan $plan2 -Machine @{} -Catalog $cat -LogPath $log
 $printed = (Printed-Lines) -join "`n"
 Check 'a dry run fetches nothing and reports no failure' ($res.done -eq 0 -and @($res.failed).Count -eq 0)
 Check 'a dry run says what it would fetch' ($printed -match 'would fetch The image model')
 Check 'a file already on disk is named as skipped, not re-fetched' ($printed -match 'skipped, already there: The VAE')
+# The same stage in calm mode: the per-file list is the tallest thing it prints and every file it
+# names is either here or on its way, so calm mode keeps the count and sends the names to the log.
+$script:Ui.Verbose = $false
+$null = Printed-Lines
+$res = Install-Weights -Plan $plan2 -Machine @{} -Catalog $cat -LogPath $log
+$printedCalm = (Printed-Lines) -join "`n"
+$script:Ui.Verbose = $true
+Check 'calm mode folds the skipped files into one line' (($printedCalm -notmatch 'skipped, already there') -and ($printedCalm -match 'already on this machine') -and ($printedCalm -match 'everything the plan asked for is in place')) ($printedCalm -split "`n" | Where-Object { $_ -match 'already on this machine|skipped' } | Select-Object -First 1)
 $script:FakeWrite = $true
+
+T ''
+T '  a failed pull falls back to direct download'
+# The test PC's version of this stage: the pull died after 63 minutes leaving one file missing,
+# the step reported the tier as a failure, and a person finished it by hand with curl. The stage
+# has to finish it itself now - the file the pull already landed is not fetched twice, the missing
+# one is fetched by the route that resumes.
+$fbdir = Join-Path $root 'fallback'
+New-Item -ItemType Directory -Path (Join-Path $fbdir 'keep') -Force | Out-Null
+[System.IO.File]::WriteAllBytes((Join-Path $fbdir 'keep\img.safetensors'), (New-Object byte[] 4096))
+$cat3 = [pscustomobject]@{
+    size_tolerance = 0.03
+    files = @([pscustomobject]@{ id = 'boot'; hf_repo = 'KNC-AI/fake'; hf_path = 'w/boot.safetensors'; url = 'https://example.org/boot' })
+}
+$plan3 = [pscustomobject]@{
+    pull = @('video'); pull_quant = @()
+    direct = @()
+    files  = @(
+        (Row 'img'  'The image model'     $gbMatch (Join-Path $fbdir 'keep\img.safetensors')    '' 'video'),
+        (Row 'boot' 'The boot checkpoint' $gbMatch (Join-Path $fbdir 'missing\boot.safetensors') '' 'video')
+    )
+    models_dir = $fbdir + '\'
+}
+$script:Ui.DryRun = $false
+$script:Ui.AutoYes = $true
+$script:FakeBytes = 4096
+$res3 = Install-Weights -Plan $plan3 -Machine @{ engine = @{ found = $false; exe = 'nowhere-tela.exe' } } -Catalog $cat3 -LogPath $log
+$printed3 = (Printed-Lines) -join "
+"
+$logtxt3 = Get-Content -LiteralPath $log -Raw
+$script:Ui.AutoYes = $false
+$bootPath = Join-Path $fbdir 'missing\boot.safetensors'
+Check 'the pull failure is what kicks off the fallback' ($logtxt3 -match 'PULL FAILED: falling back')
+Check 'the file the pull already landed is not fetched again' ($res3.recovered -contains 'The image model')
+Check 'the missing file is fetched directly and accepted' ((Test-Path -LiteralPath $bootPath) -and ($res3.failed.Count -eq 0) -and ($res3.done -eq 1))
+Check 'the fallback says so on screen before it starts' ($printed3 -match 'fetching each directly')
+Check 'no .part is left behind on the happy path' (-not (Test-Path -LiteralPath ($bootPath + '.part')))
 
 T ''
 T "== fetching somebody else's setup script =="

@@ -294,7 +294,7 @@ Most of what follows is re-runnable in under half a minute, by anybody, on a mac
 
     powershell -NoProfile -ExecutionPolicy Bypass -File install\selftest\run.ps1
 
-Fourteen scripts. The twelve that keep their own score report 498 checks between them; the other two
+Fourteen scripts. The twelve that keep their own score report 509 checks between them; the other two
 print one line per name they read out of a source file. They build a fake models folder, a fake
 `profile.txt`, a person who types scripted answers, a machine with drives it does not have (a SATA SSD,
 a spinning backup disk, a USB stick, a network share) and a card it does not have either - since
@@ -388,7 +388,7 @@ present through winget), with `-Yes -DryRun`:
   run never runs a consented command, declining is allowed, saying yes runs exactly the line that was
   printed, reports its exit code, and keeps what the command said in `install-run.log`;
 - the download stage was driven with the downloader replaced by a function that writes a file of a
-  chosen size — 43 checks, no address contacted: a file of the expected size lands under its final name
+  chosen size : a file of the expected size lands under its final name
   and the `.part` disappears, a file far short of what was promised is refused and kept as `.part` for
   the next run instead of renamed, the tolerance honoured is the one in `catalog.json`, a downloader
   that claims success and wrote nothing is not believed, an `HF_TOKEN` sitting in the environment never
@@ -403,7 +403,7 @@ present through winget), with `-Yes -DryRun`:
   opens with `<` is refused as a web page rather than executed, a nearly-empty answer says how many
   bytes came back, a dead address contributes one sentence instead of a stack trace, and a real script
   — `param(`, a `function`, a `Write-Host` — is still accepted behind a byte-order mark. Twelve of the
-  43 checks above are exactly that, with the transfer replaced by a function so no address is contacted;
+  48 checks above are exactly that, with the transfer replaced by a function so no address is contacted;
 - what the screens say about a tool that works perfectly but has something to complain about was driven
   with a stand-in program that writes to stderr and exits 0 — 11 checks: `tela doctor` reports
   `ok / exit 0` rather than quoting the warning as the failure, the engine's tier list is still read off
@@ -412,13 +412,31 @@ present through winget), with `-Yes -DryRun`:
   printed `no (exit 1)` for a healthy engine: a false alarm on the one screen people trust to be true, now
   fixed and tested both ways;
 - running the same installer a second time was driven end to end against a fake models folder and a
-  pretend network - 58 checks: the first run fills the folder, a file truncated the way a dropped
+  pretend network - 60 checks: the first run fills the folder, a file truncated the way a dropped
   browser download does is spotted and fetched back on its own, and the second run quotes the same
   total, asks the network for nothing, and leaves every file the first run put there identical by name,
   size, timestamp and SHA-256. It asks the harder question too: a tier the engine downloads for itself
   should not be offered again once every file in that tier is on disk. In the version before that check
   it was, so `plan.ps1` now queues a `pull` tier only while one of its rows is still `to fetch` or
   `wrong size`, and a declined offer prints the full command, logs nothing as run, and changes no file;
+- what a real machine reported back after a field install - a pull that ran for sixty-three
+  minutes, exited 1, left one file missing, and a person who finished it by hand with two `curl`
+  commands - now drives the download stage: 5 of the checks. A nonzero exit is reported as a failure
+  with its code and the last of what the engine printed, the file the pull already placed is not
+  fetched twice, the missing one is fetched by the direct route that resumes, and a tier completed
+  that way stops calling itself a failure. A pull the person *declined* is none of these: no
+  fallback runs behind their back;
+- the verify report grew a row of its own for the thing that makes the two still-image buttons work
+  (eight cases, now eleven): ComfyUI found is an `ok`, ComfyUI missing is a note saying the buttons
+  stay grey until it is added and that video is unaffected - the state of a real machine whose
+  `/image/render` answered 503 because nothing at install time had said ComfyUI was a thing that
+  exists. `install.ps1` says it too, at the goals question and again at the end;
+- and the installer talks to a person now instead of at one: by default it prints decisions with
+  their reasons and nothing else - the full plan table, the per-file skip lines and the engine's
+  own output go quiet - while `install.bat -Verbose` restores every line, including each child
+  command's full output as it runs. The checks that assert on what is printed run with `-Verbose`
+  for exactly that reason.
+
 - `-Verify` reports each check and exits 2 with the manual guide named; `-Uninstall` deletes the two
   files this installer wrote, removes no folder at all, and deletes nothing without a typed `y`;
 - `-Uninstall` was run against a fake drive whose spill folder holds a file that is not ours. 19

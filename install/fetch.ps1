@@ -95,7 +95,11 @@ function Update-PullCommands {
     <# One printed block, one yes, then they run in order. Asking per tier would be
        five identical questions in a row, which is how installers get said yes to
        without being read. #>
-    param([array]$Tiers, [string]$Exe, [array]$Quant, [string]$ModelsDir)
+    param([array]$Tiers, [string]$Exe, [array]$Quant, [string]$ModelsDir, [string]$LogPath = '')
+    # A decline is not a failure: 'Run those now?' answered no means the person wants to paste the
+    # line themselves later, and Install-Weights must not fall back to downloading the tier behind
+    # their back. The flag is read after the call; the boolean return cannot carry both meanings.
+    $script:PullDeclined = $false
     $qflags = ''
     foreach ($q in @($Quant)) { if ($q) { $qflags += ' --quant ' + $q } }
     $mflag = ''
@@ -107,7 +111,12 @@ function Update-PullCommands {
         $lines += ('"' + $Exe + '" pull ' + $t + ' --yes --gpu auto' + $mflag + $qflags)
     }
     Write-Host ''
-    Write-Say 'The engine downloads its own weights and checks their checksums. It would run:' 'White'
+    if ($script:Ui.Verbose) {
+        Write-Say 'The engine downloads its own weights and checks their checksums. It would run:' 'White'
+    } else {
+        Write-Say 'The engine downloads its own weights and checks their checksums itself.' 'White'
+        Write-Say ('the full command line, and everything it prints, is in install-log.txt') 'DarkGray'
+    }
     foreach ($l in $lines) { Write-Host ('      ' + $l) -ForegroundColor Yellow }
     if ($qflags) { Write-Say 'The --quant flags are the video model you picked, so it fetches exactly those files and no others.' 'DarkGray' }
     if ($mflag) { Write-Say 'The --models flag points the download at the folder you chose above.' 'DarkGray' }
@@ -117,7 +126,7 @@ function Update-PullCommands {
     if ($script:Ui.DryRun) { Write-Say '(dry run: shown, not run)' 'DarkGray' }
     elseif ($script:Ui.AutoYes) { Write-Say '(assumed yes: this is what -Yes agreed to)' 'DarkGray'; $go = $true; $script:Ui.Assumed += 'engine pull' }
     else { $go = Test-Yes 'Run those now?' $true 'pull_consent' }
-    if (-not $go) { Write-Say 'Skipped. The lines are in install-log.txt to paste later.' 'DarkGray'; return $false }
+    if (-not $go) { $script:PullDeclined = $true; Write-Say 'Skipped. The lines are in install-log.txt to paste later.' 'DarkGray'; return $false }
     # Run exactly the line that was printed, in a child shell, the way every other command in this
     # installer is run. Doing it with Invoke-Expression instead would evaluate the line as an
     # *expression*, and "C:\some path\tela.exe" pull video --yes is not an expression - it stops,
@@ -125,6 +134,13 @@ function Update-PullCommands {
     # is what it was written to be, it runs; and it pastes into a terminal unchanged.
     $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     if (-not (Test-Path -LiteralPath $ps)) { $ps = 'powershell.exe' }
+    # The log this child writes its output to. install.ps1 hands in the run log it already started;
+    # a selftest passes its own, because a test that drives this function on its own has no reason to
+    # have one, and an empty path made Add-Content throw inside Write-RunLine.
+    $runLog = $script:RunLog
+    if (-not $runLog) {
+        $runLog = if ($LogPath) { $LogPath } else { Join-Path $env:TEMP ('tela-pull-' + (Get-Date -Format 'yyyyMMdd-HHmmssfff') + '.txt') }
+    }
     $allOk = $true
     foreach ($l in $lines) {
         Write-InstallLog ('RUN: ' + $l)
@@ -133,15 +149,38 @@ function Update-PullCommands {
         # turns one such line into a fatal NativeCommandError, which would end the install in the
         # middle of a download that is going fine. Loosen it for the child's duration and judge
         # the command by its exit code, the only honest signal a native program gives.
+        #
+        # Calm mode keeps every line off the screen and in the run log; -Verbose shows them as they
+        # arrive, the way every earlier version did. A failed pull has to say more than its exit
+        # code though - on the test PC one died after 63 minutes, install-log.txt held a single line
+        # about it, and the reason was nowhere on that machine by the time the launcher refused to
+        # start. So the tail of what it printed is held here and repeated on a failure.
         $prevEap = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
         try {
-            & $ps -NoProfile -ExecutionPolicy Bypass -Command $l
-            $code = $LASTEXITCODE
-        } catch { $code = 1; Write-Warn "could not run it: $($_.Exception.Message)" }
-        finally { $ErrorActionPreference = $prevEap }
-        if ($null -eq $code) { $code = 1 }
-        if ($code -ne 0) { Write-Warn ("that pull exited with code " + $code); $allOk = $false }
+            $script:RunTail = @()
+            $script:RunLog = $runLog
+            # The child's stderr merged in as records, not swallowed: a pull that fails usually fails
+            # in words it writes there. A native command's stderr under 'Continue' becomes an error
+            # record, so 2>&1 has to come AFTER the redirection - any earlier and PowerShell
+            # rewraps the records as strings, and every line turns into a wall of " RemoteException".
+            $code = 0
+            & $ps -NoProfile -ExecutionPolicy Bypass -Command $l 2>&1 | Write-RunLine
+            if ($null -eq $LASTEXITCODE) { $code = 1 } else { $code = $LASTEXITCODE }
+        } catch {
+            $code = 1
+            Write-Warn "could not run it: $($_.Exception.Message)"
+        } finally { $ErrorActionPreference = $prevEap }
+        $said = @($script:RunTail)
+        $script:RunTail = @()
+        if ($code -ne 0) {
+            Write-Warn ("that pull exited with code " + $code + " - the last of what it printed:")
+            if (@($said).Count -eq 0) {
+                Write-Say '  it printed nothing at all, which usually means a proxy, a firewall or antivirus stopped it' 'Yellow'
+            }
+            foreach ($s in $said) { Write-Host ('      ' + "$s") -ForegroundColor DarkGray }
+        }
+        if ($code -ne 0) { $allOk = $false }
         Write-InstallLog ("exit code " + $code + " (" + $l + ")")
     }
     $entry = $script:Ui.Commands[$script:Ui.Commands.Count - 1]
@@ -233,30 +272,106 @@ function Start-DirectDownload {
     return $true
 }
 
+function Get-PlanInventory {
+    <# The models folder, taken again, but by file id rather than by catalog id: a row of the plan
+       may name a file the catalog lists twice in different formats, and only the row knows which of
+       them it meant. Returns @{ id -> file path }. #>
+    param($Plan)
+    $have = @{}
+    if (-not $Plan -or -not $Plan.models_dir -or -not (Test-Path -LiteralPath $Plan.models_dir)) { return $have }
+    $all = @()
+    try { $all = @(Get-ChildItem -LiteralPath $Plan.models_dir -Recurse -File -Filter *.safetensors -ErrorAction SilentlyContinue) } catch { $all = @() }
+    foreach ($r in @($Plan.files)) {
+        if (-not $r.path) { continue }
+        $name = [System.IO.Path]::GetFileName([string]$r.path)
+        if (-not $name) { continue }
+        foreach ($f in $all) { if ($f.Name -eq $name) { $have[[string]$r.id] = $f.FullName; break } }
+    }
+    return $have
+}
+
 function Install-Weights {
     <# Step 9. Reports per file: skipped, resumed, done. Nothing here is fatal - the
-       verify step is what decides whether the install works, and it can be rerun. #>
-    param($Plan, $Machine, $Catalog)
+       verify step is what decides whether the install works, and it can be rerun.
+
+       `tela pull` is not trusted with its own success. It is one command fetching every file in a
+       tier, and when it exits non-zero it can still have left some of them on disk - which is exactly
+       what happened on the test PC, where it ran for 63 minutes, exited 1 and had fetched nothing,
+       and this step reported the tier as one failure among others. So the folder is looked in
+       afterwards: whatever is there is skipped on the next run and never downloaded twice, whatever
+       is missing is offered again by the direct route that does resume, and the plan's own summary
+       says per file which of the three happened rather than "everything the plan asked for is in
+       place" beside a tier that failed. #>
+    param($Plan, $Machine, $Catalog, [string]$LogPath = '')
     $done = 0; $failed = @()
+    $recovered = @()
+    $after = @{}
     if (@($Plan.pull).Count -gt 0) {
-        if (Update-PullCommands -Tiers @($Plan.pull) -Exe $Machine.engine.exe -Quant @($Plan.pull_quant) -ModelsDir $Plan.models_dir) { $done += @($Plan.pull).Count }
+        $pullOk = Update-PullCommands -Tiers @($Plan.pull) -Exe $Machine.engine.exe -Quant @($Plan.pull_quant) -ModelsDir $Plan.models_dir -LogPath $LogPath
+        if ($pullOk) { $done += @($Plan.pull).Count }
         else { $failed += @($Plan.pull) }
+        # Only after a failure is the folder searched - a pull that said yes had no reason to be
+        # doubted, and searching a healthy folder is a second pass over fifty gigabytes of names.
+        if (-not $pullOk) { $after = Get-PlanInventory -Plan $Plan }
+        foreach ($r in @($Plan.files)) {
+            if (@($Plan.pull) -notcontains $r.tier) { continue }
+            if ($r.state -eq 'already here') { continue }
+            if ($after.ContainsKey([string]$r.id)) { $recovered += $r.label }
+        }
+        foreach ($x in $recovered) { Write-InstallLog ('pull stopped early, but already on disk: ' + $x) }
+        if (@($recovered).Count -gt 0) {
+            Write-Say ('the pull stopped early, but the engine had already put these in ' + $Plan.models_dir + ':') 'Yellow'
+            foreach ($x in $recovered) { Write-Host ('      ' + $x) -ForegroundColor DarkGray }
+        }
+        # The fallback the test PC never got. Its pull died after 63 minutes with one file missing
+        # and this step reported the tier as a failure - then a person ran two curl commands by hand
+        # and finished the job. When a verified address exists, the missing files are fetched here
+        # instead: the same direct route that resumes, so one bad pull cannot leave the machine
+        # half-finished. A row the catalog gives no address for is still reported below.
+        if (-not $pullOk -and -not $script:Ui.DryRun -and -not $script:PullDeclined) {
+            $left = @()
+            foreach ($r in @($Plan.files)) {
+                if ((@($Plan.pull) -notcontains [string]$r.tier)) { continue }
+                if ($r.state -eq 'already here') { continue }
+                if ($after.ContainsKey([string]$r.id)) { continue }
+                $left += $r
+            }
+            if ((@($left)).Count -gt 0) {
+                Write-Say ('the pull left these missing - fetching each directly, which can resume:') 'Yellow'
+                Write-InstallLog ('PULL FAILED: falling back to direct download for ' + ((@($left) | ForEach-Object { [string]$_.id }) -join ', '))
+                $still = @()
+                foreach ($r in $left) {
+                    if (Start-DirectDownload -Row $r -Catalog $Catalog -ModelsDir $Plan.models_dir) { $done++ }
+                    else { $failed += $r.id; $still += [string]$r.tier }
+                }
+                # A tier whose every missing file landed by hand was never really a failure - drop
+                # its entry, so the summary does not name a tier that is now complete. Only tiers
+                # the pull asked for are candidates; anything else in the list stays as it was.
+                $stillIds = @($still | Sort-Object -Unique | ForEach-Object { [string]$_ })
+                $failed = @($failed | Where-Object { (-not (@($Plan.pull) -contains [string]$_)) -or ($stillIds -contains [string]$_) })
+            }
+        }
     }
     foreach ($r in @($Plan.direct)) {
         if ($script:Ui.DryRun) { Write-Say ('(dry run) would fetch ' + $r.label) 'DarkGray'; continue }
         if (Start-DirectDownload -Row $r -Catalog $Catalog -ModelsDir $Plan.models_dir) { $done++ } else { $failed += $r.id }
     }
     foreach ($r in @($Plan.files)) {
-        if ($r.state -eq 'already here') { Write-Say ('skipped, already there: ' + $r.label) 'DarkGray' }
+        if ($r.state -eq 'already here') {
+            if (-not $script:Ui.Verbose) { continue }
+            Write-Say ('skipped, already there: ' + $r.label) 'DarkGray'
+        }
     }
+    if (-not $script:Ui.Verbose) { Write-Say ('(files already on this machine are not repeated - the full list is in install-log.txt)') 'DarkGray' }
     Write-Host ''
     if ($failed.Count -eq 0) {
         Write-Say 'everything the plan asked for is in place.' 'Green'
     } else {
-        Write-Warn ('these did not finish: ' + (@($failed) -join ', '))
+        Write-Warn ('these did not finish: ' + ((@($failed) | ForEach-Object { [string]$_ }) -join ', '))
         Write-Say 'Run install.bat again - it re-reads the folder and picks up where this stopped.'
+        if (@($recovered).Count -gt 0) { Write-Say ('whatever the engine had already fetched is counted above, so nothing is downloaded twice.') 'DarkGray' }
     }
-    return @{ done = $done; failed = @($failed) }
+    return @{ done = $done; failed = @($failed); recovered = @($recovered) }
 }
 
 if ($MyInvocation.InvocationName -eq '.') { } else {

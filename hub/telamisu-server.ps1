@@ -502,7 +502,12 @@ function Start-ComfyEngineAsync {
         return $r
     }
     if (-not (Test-Path -LiteralPath $ComfyPy) -or -not (Test-Path -LiteralPath $ComfyMain)) {
-        $r.error = "ComfyUI not found at $ComfyHome (need python_embeded\python.exe and ComfyUI\main.py)"
+        # Not just a path: on a machine that never had ComfyUI the page's image mode used to die
+        # with this line alone, which is a technical person's message for a non-technical problem.
+        # Say what to do about it, in the words the page will show.
+        $r.error = ("ComfyUI is not installed on this PC, and the still-image buttons need it (the video buttons do not). " +
+            "Install ComfyUI portable, or set COMFY_HOME to where it lives, then press Generate again - " +
+            "docs\INSTALL.md section 10 walks through it. (looked for python_embeded\python.exe and ComfyUI\main.py under $ComfyHome)")
         return $r
     }
     # The env vars are not cosmetic: a bare `python main.py` on this box reaches "To see the GUI"
@@ -2286,7 +2291,12 @@ function Handle-Request {
                     $tplPath = $(if ($m.ContainsKey('template')) { [string]$m.template } else { '' })
                     $missing = @()
                     foreach ($f in $m.files) { if (-not (Resolve-ComfyModelFile $f)) { $missing += (Split-Path -Leaf $f) } }
-                    if (-not $comfyInstalled) { $ready = $false; $why = "ComfyUI not found at $ComfyHome" }
+                    if (-not $comfyInstalled) {
+                        # same lesson as /image/render: the dropdown used to say "not found" and leave
+                        # the user to guess what that meant and what to do.
+                        $ready = $false
+                        $why = ("ComfyUI is not installed on this PC and the image buttons need it - see docs\INSTALL.md section 10, or set COMFY_HOME to where it lives (looked under $ComfyHome)")
+                    }
                     elseif ([string]::IsNullOrWhiteSpace($tplPath) -or -not (Test-Path -LiteralPath $tplPath)) {
                         $ready = $false; $why = 'graph for this model is not wired in the hub yet'
                     }

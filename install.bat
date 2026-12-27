@@ -21,6 +21,7 @@ rem     -Repair      fetch only what is missing or the wrong size
 rem     -Uninstall   list what it made; with y, delete only its own files
 rem     -AllowTight  the drives are tight: use the one that fits anyway
 rem     -AllowSlow   the card is below what the engine likes: run it slowly
+rem     -Verbose     every detail on screen, for debugging
 rem     -Goal video,upscale   -ModelsDir E:\tela\models   -Profile auto
 rem
 rem  Every word it printed is also saved in install-log.txt next to this

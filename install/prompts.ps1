@@ -18,6 +18,7 @@ $script:Ui = @{
     Auto           = $false
     DryRun         = $false
     NonInteractive = $false
+    Verbose        = $false
     LogPath        = ''
     Answers        = @{}
     Assumed        = @()
@@ -25,8 +26,13 @@ $script:Ui = @{
 }
 
 function Initialize-Ui {
-    param([switch]$AutoYes, [switch]$Auto, [switch]$DryRun, [string]$LogPath)
+    param([switch]$AutoYes, [switch]$Auto, [switch]$DryRun, [switch]$Verbose, [string]$LogPath)
     $script:Ui.AutoYes = [bool]$AutoYes
+    # Verbose is the old screen. A first-time installer does not need the card's driver version, the
+    # size of every file on a row-by-row table, or every line a child program prints while it works -
+    # that is a wall of text at the one moment somebody is trying to read the screen for the first
+    # time. All of it is still written to install-log.txt, and -Verbose puts it back on screen.
+    $script:Ui.Verbose = [bool]$Verbose
     # Auto is the no-questions path: every answer comes from Select-AutoAnswers in probe.ps1 and is
     # printed WITH its reason, rather than a printed default being quietly taken. It implies AutoYes,
     # because everything downstream that hesitates has to be told not to.
@@ -39,7 +45,7 @@ function Initialize-Ui {
     if ($LogPath) {
         $stamp = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
         try {
-            Add-Content -LiteralPath $LogPath -Value "$stamp  install run started (Auto=$([bool]$Auto) AutoYes=$([bool]$AutoYes) DryRun=$([bool]$DryRun))" -Encoding UTF8
+            Add-Content -LiteralPath $LogPath -Value "$stamp  install run started (Auto=$([bool]$Auto) AutoYes=$([bool]$AutoYes) DryRun=$([bool]$DryRun) Verbose=$([bool]$Verbose))" -Encoding UTF8
         } catch { Write-Host ('    (cannot write ' + $LogPath + ' - continuing without a log: ' + $_.Exception.Message + ')') -ForegroundColor Yellow }
     }
 }
@@ -79,7 +85,10 @@ function Write-Say {
 }
 
 function Write-Fact {
+    <# A measured fact. Useful while reading over somebody's shoulder, noise on a first run - the
+       card and the memory are named again in the plan, where they are next to what they decided. #>
     param([string]$Label, [string]$Value, [string]$Colour = 'White')
+    if (-not $script:Ui.Verbose) { return }
     Write-Host ('    ' + $Label.PadRight(16) + $Value) -ForegroundColor $Colour
 }
 
@@ -378,12 +387,15 @@ function Get-RunLogPath {
 }
 
 function Write-RunLine {
-    <# One line of a child command's output: on the screen as it happens, kept for the last-lines
-       summary, and appended to the run log. Errors come through as error records when the native
-       command's stderr is merged, so stringify rather than assume text. #>
+    <# One line of a child command's output: kept for the last-lines summary and appended to the run
+       log either way, and on the screen only under -Verbose. The engine's installer and winget print
+       hundreds of lines of banners and progress; an hour of that scrolling past while the only thing
+       a person can do is wait is what made the window unreadable. The file has all of it, the screen
+       has the one sentence that matters, and if it fails the last six lines are printed. Errors come
+       through as error records when the native command's stderr is merged, so stringify. #>
     param([Parameter(ValueFromPipeline = $true)]$Line)
     $text = "$Line"
-    Write-Host ('      ' + $text)
+    if ($script:Ui.Verbose) { Write-Host ('      ' + $text) }
     $script:RunTail = @(@($script:RunTail | Select-Object -Last 24) + $text)
     Add-Content -LiteralPath $script:RunLog -Value $text -Encoding UTF8 -ErrorAction SilentlyContinue
 }

@@ -254,10 +254,33 @@ function Show-Plan {
     Write-Fact 'spill goes'  $Plan.spill
     Write-Fact 'you want'    ((@($Goals | ForEach-Object { $_.id }) -join ', '))
     Write-Fact 'video model' ($Plan.video_label + $(if (@($Goals | ForEach-Object { $_.id }) -notcontains 'video') { '   (only matters once video is ticked)' } else { '' }))
+    # The same four facts in the log, because the screen above hides them in calm mode and a log that
+    # cannot answer "what did it decide and where is it putting them" is not much of a log.
+    Write-InstallLog ('this machine: ' + $(if ($Machine.gpu.cards.Count -gt 0) { ($Machine.gpu.cards[0].name) + ', ' + $Machine.vram_gb + ' GB VRAM' } else { 'no GPU found' }))
+    Write-InstallLog ('profile: ' + $Plan.profile)
+    Write-InstallLog ('models folder: ' + $Plan.models_dir)
+    Write-InstallLog ('goals: ' + ((@($Goals | ForEach-Object { $_.id }) -join ', ')) + '   video model: ' + $Plan.video_model)
     if ($Plan.video_model -eq 'heavy' -and [double]$Machine.vram_gb -lt 16 -and $Plan.video_warning) { Write-Warn $Plan.video_warning }
     Write-Host ''
     Write-Host '    Files:' -ForegroundColor White
+    Write-InstallLog 'files:'
+    if (-not $script:Ui.Verbose) {
+        # The row-by-row table is the tallest thing on the screen and the part nobody acts on: every
+        # file it lists is either on its way or already here. The three numbers under it - total,
+        # on disk, to download - are the ones worth reading, and install-log.txt keeps the table.
+        $fetching = @($Plan.files | Where-Object { $_.state -eq 'to fetch' -or $_.state -eq 'wrong size' })
+        $here = @($Plan.files | Where-Object { $_.state -eq 'already here' })
+        Write-Host ('      ' + $fetching.Count.ToString().PadLeft(2) + ' to download, ' + $here.Count.ToString().PadLeft(2) + ' already on this machine' + $(if (@($Plan.files).Count -ne ($fetching.Count + $here.Count)) { ', ' + (@($Plan.files).Count - $fetching.Count - $here.Count).ToString() + ' not needed' } else { '' })) -ForegroundColor White
+        Write-Host '      the full list, file by file, is at the bottom of install-log.txt' -ForegroundColor DarkGray
+        Write-Host '      (-Verbose puts the table back on screen)' -ForegroundColor DarkGray
+    }
     foreach ($r in $Plan.files) {
+        # Every row goes into the log whatever the screen shows - that is where the calm mode's
+        # "the full list is at the bottom of install-log.txt" points.
+        Write-InstallLog ('  ' + $r.state.PadRight(14) + (('{0:0.#}' -f $r.gb).PadLeft(6)) + ' GB  ' + $r.label + '  [' + $r.route + ']')
+        if (-not $script:Ui.Verbose) {
+            if ($r.state -eq 'already here' -or $r.state -eq 'not used') { continue }
+        }
         $line = '      ' + $r.state.PadRight(14) + (('{0:0.#}' -f $r.gb).PadLeft(6)) + ' GB  ' + $r.label
         $colour = 'Gray'
         if ($r.state -eq 'already here') { $colour = 'DarkGreen'; $line += '   (skip)' }
@@ -275,26 +298,46 @@ function Show-Plan {
         }
     }
     Write-Host ''
-    Write-Fact 'total'    ($Plan.total_gb.ToString() + ' GB for everything this setup needs')
-    Write-Fact 'already'  ($Plan.present_gb.ToString() + ' GB of that is on this machine already')
-    $qTxt = ''
-    if (@($Plan.pull_quant).Count -gt 0) { $qTxt = '  with ' + ((@($Plan.pull_quant) | ForEach-Object { '--quant ' + $_ }) -join ' ') }
-    Write-Fact 'to get'   ($Plan.fetch_gb.ToString() + ' GB' + $(if ($Plan.pull.Count -gt 0) { '  (of which the engine pulls: ' + (@($Plan.pull) -join ', ') + $qTxt + ')' } else { '' })) 'Cyan'
-    foreach ($n in $Plan.notes) { Write-Warn $n }
-    # The arithmetic a person actually decides with, printed whether or not the drive was in the
-    # list the probe read earlier. Numbers missing here would read as "nothing to report".
-    $reserve = 20.0
-    $headroom = 10.0
-    if ($Machine.catalog -and $Machine.catalog.disk.spill_reserve_gb) { $reserve = [double]$Machine.catalog.disk.spill_reserve_gb }
-    if ($Machine.catalog -and $Machine.catalog.disk.headroom_gb) { $headroom = [double]$Machine.catalog.disk.headroom_gb }
+    # These three are the only numbers on the screen a person decides with, so they are printed by
+    # hand in both modes rather than through Write-Fact, which -Verbose alone lets through.
+    $nTotal = '      total   ' + $Plan.total_gb.ToString() + ' GB for everything this setup needs'
+    $nHere  = '      already ' + $Plan.present_gb.ToString() + ' GB of that is on this machine already'
+    $nGet   = '      to get  ' + $Plan.fetch_gb.ToString() + ' GB'
+    if ($Plan.pull.Count -gt 0) {
+        $qTxt = ''
+        if (@($Plan.pull_quant).Count -gt 0) { $qTxt = '  with ' + ((@($Plan.pull_quant) | ForEach-Object { '--quant ' + $_ }) -join ' ') }
+        $nGet += '   (the engine pulls ' + (@($Plan.pull) -join ', ') + $qTxt + ')'
+    }
     $dv = Get-DriveFree -Path $Plan.models_dir -Disks $Machine.disks
-    if (-not $dv.ok) {
-        Write-Warn ('free space after the download cannot be worked out - ' + $dv.note)
-    } else {
+    if ($dv.ok) {
+        $reserve = 20.0
+        $headroom = 10.0
+        if ($Machine.catalog -and $Machine.catalog.disk.spill_reserve_gb) { $reserve = [double]$Machine.catalog.disk.spill_reserve_gb }
+        if ($Machine.catalog -and $Machine.catalog.disk.headroom_gb) { $headroom = [double]$Machine.catalog.disk.headroom_gb }
         $after = [math]::Round($dv.free_gb - $Plan.fetch_gb - $reserve, 1)
-        $what = 'drive ' + $dv.letter
-        Write-Fact $what ($dv.free_gb.ToString() + ' GB free now, about ' + $after.ToString() + ' GB free afterwards')
+        Write-Host ('      room    ' + $dv.free_gb.ToString() + ' GB free on ' + $dv.letter + ', about ' + $after.ToString() + ' GB after the download') -ForegroundColor White
         if ($after -lt $headroom) { Write-Warn ('that leaves ' + $after.ToString() + ' GB for finished videos and the engine''s spill files, under the ' + $headroom.ToString() + ' GB worth keeping. A bigger drive or fewer goals would be kinder - this one still works.') }
+    } else {
+        Write-Host ('      room    ' + $dv.note) -ForegroundColor DarkGray
+    }
+    Write-Host $nTotal -ForegroundColor White
+    Write-Host $nHere  -ForegroundColor White
+    Write-Host $nGet   -ForegroundColor Cyan
+    foreach ($n in $Plan.notes) { Write-Warn $n }
+    if ($script:Ui.Verbose) {
+        # The four lines above already carry the drive arithmetic, in both modes. Under -Verbose the
+        # older block is kept as well, because this is the screen somebody reads over a shoulder and
+        # the free-space figure was printed in its own words long before the calm mode existed.
+        $reserve = 20.0
+        $headroom = 10.0
+        if ($Machine.catalog -and $Machine.catalog.disk.spill_reserve_gb) { $reserve = [double]$Machine.catalog.disk.spill_reserve_gb }
+        if ($Machine.catalog -and $Machine.catalog.disk.headroom_gb) { $headroom = [double]$Machine.catalog.disk.headroom_gb }
+        if ($dv.ok) {
+            $what = 'drive ' + $dv.letter
+            Write-Fact $what ($dv.free_gb.ToString() + ' GB free now, about ' + $after.ToString() + ' GB free afterwards')
+        } else {
+            Write-Warn ('free space after the download cannot be worked out - ' + $dv.note)
+        }
     }
     return $true
 }

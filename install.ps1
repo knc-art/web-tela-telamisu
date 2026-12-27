@@ -23,7 +23,9 @@
 #  machine, after you said yes to the printed command. No admin rights, no service,
 #  no scheduled task, no firewall rule, nothing to anyone but 127.0.0.1.
 # ---------------------------------------------------------------------------
-[CmdletBinding()]
+# No [CmdletBinding()] here on purpose. It would add the common parameters, among them
+# -Verbose, and a script that defines its own -Verbose then dies at load with "a parameter
+# with the name 'Verbose' was defined multiple times" - before a single line of it runs.
 param(
     [switch]$DryRun,
     [switch]$Verify,
@@ -38,7 +40,8 @@ param(
     [string]$VideoModel = '',          # light (11 GB four-bit) | heavy (19.5 GB int8) | '' = ask
     [string]$EngineHome = '',
     [switch]$AllowSlow,
-    [switch]$AllowTight        # under -Auto, allow a drive that is short of room instead of stopping
+    [switch]$AllowTight,       # under -Auto, allow a drive that is short of room instead of stopping
+    [switch]$Verbose            # the old, wordy screen: every fact, every table, every command line
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,7 +61,10 @@ $LogPath = Join-Path $RepoRoot 'install-log.txt'
 # printed default without pausing - which is a different thing from deciding.
 $RunAuto = [bool]$Auto
 if ($Ask) { $RunAuto = $false }
-Initialize-Ui -AutoYes:$Yes -Auto:$RunAuto -DryRun:$DryRun -LogPath $LogPath
+# Calm is the default now: a person running install.bat is told what is happening in a few lines
+# and everything else - facts, tables, command output - goes to install-log.txt. -Verbose puts the
+# screen back the way earlier versions left it, which is what someone reading the log will want.
+Initialize-Ui -AutoYes:$Yes -Auto:$RunAuto -DryRun:$DryRun -Verbose:$Verbose -LogPath $LogPath
 # Windows PowerShell 5.1 still defaults to handshakes both GitHub and Hugging Face stopped
 # accepting, which turns a healthy machine into "could not reach the internet". Asked for once here,
 # it covers every download below, including the multi-hour weight pulls.
@@ -110,19 +116,33 @@ if ($Uninstall) {
 }
 
 # --------------------------------------------------------------- step 0: hello
+# The full speech is the right thing to read and the wrong thing to have on screen every time: it
+# is ten lines before anything has happened, and the first screen a nervous user sees is a wall.
+# Calm mode keeps the promise in two sentences; -Verbose (or the log) has all of it.
 Write-Step 0 'Before we start'
-Write-Say 'What this will change on this machine:' 'White'
-Write-Host '    1  the engine (tela) - if it is not here yet, its own installer from its own site'
-Write-Host '    2  ffmpeg - if missing, through winget, the package manager already in Windows'
-Write-Host '    3  model files in a folder you pick, downloaded by this PC from Hugging Face'
-Write-Host '    4  two or three small text files in this folder, telling the launcher which memory'
-Write-Host '       budgets to use and where the model files are - all git-ignored, none of them shared'
-Write-Host '    5  a log of everything this installer did, in install-log.txt'
-Write-Say 'What it will never do:' 'White'
-Write-Host '    -  no administrator rights, no service, no scheduled task, no firewall rule'
-Write-Host '    -  no port open to your network: this is 127.0.0.1 only, with no password'
-Write-Host '    -  no hosting: we store no engine and no model file, and nothing is deleted behind your back'
-Write-Say ('Weights and videos are large: about ' + [string]$Catalog.disk.recommended_free_gb + ' GB free on a fast drive is comfortable.') 'DarkGray'
+$hello = @(
+    'What this will change on this machine:',
+    '    1  the engine (tela) - if it is not here yet, its own installer from its own site',
+    '    2  ffmpeg - if missing, through winget, the package manager already in Windows',
+    '    3  model files in a folder you pick, downloaded by this PC from Hugging Face',
+    '    4  two or three small text files in this folder, telling the launcher which memory',
+    '       budgets to use and where the model files are - all git-ignored, none of them shared',
+    '    5  a log of everything this installer did, in install-log.txt',
+    'What it will never do:',
+    '    -  no administrator rights, no service, no scheduled task, no firewall rule',
+    '    -  no port open to your network: this is 127.0.0.1 only, with no password',
+    '    -  no hosting: we store no engine and no model file, and nothing is deleted behind your back',
+    ('Weights and videos are large: about ' + [string]$Catalog.disk.recommended_free_gb + ' GB free on a fast drive is comfortable.')
+)
+if ($script:Ui.Verbose) {
+    Write-Say 'What this will change on this machine:' 'White'
+    foreach ($h in $hello) { Write-Host $h }
+    foreach ($h in $hello) { Write-InstallLog $h }
+} else {
+    Write-Say 'Installs the engine and ffmpeg if this machine is missing them, downloads model files, and writes a few small text files and a log here. No admin rights, nothing on the network, nothing deleted behind your back. Everything, line by line, goes to install-log.txt.' 'White'
+    Write-Say ('(all of it, in detail: install.ps1 -Verbose puts the old screen back)') 'DarkGray'
+    foreach ($h in $hello) { Write-InstallLog $h }
+}
 if ($script:Ui.Auto) {
     Write-Say 'Nobody is going to be asked anything. This reads the card, the memory and the drives, answers the four questions from what it measured, and prints each answer with the reason beside it. Nothing is downloaded until the plan is on the screen.' 'Cyan'
     Write-Say 'To answer them yourself instead: install.bat -Ask' 'DarkGray'
@@ -206,8 +226,15 @@ if (-not $Repair) {
 
 # ----------------------------------------------------------------- step 3: disk
 Write-Step 3 'Where the files go'
-Write-Say ([string]$Catalog.disk.space_note) 'White'
-Write-Say ([string]$Catalog.disk.ssd_note) 'White'
+# Two paragraphs of catalogue prose about SSDs. A person knows whether their drive is fast; the
+# drives themselves are printed below, and the plan works the sums out again with the room line.
+# Calm mode keeps the screen to the drives and puts the prose in the log.
+if ($script:Ui.Verbose) {
+    Write-Say ([string]$Catalog.disk.space_note) 'White'
+    Write-Say ([string]$Catalog.disk.ssd_note) 'White'
+}
+Write-InstallLog ('space_note: ' + [string]$Catalog.disk.space_note)
+Write-InstallLog ('ssd_note: ' + [string]$Catalog.disk.ssd_note)
 foreach ($d in $Machine.disks) {
     $tag = $d.media
     if ($d.media -eq 'hdd') { $tag = 'spinning disk - slow for this' }
@@ -607,7 +634,7 @@ while ($true) {
 
 # ----------------------------------------------------------- step 9: fetch
 Write-Step 9 'Downloading'
-$fetched = Install-Weights -Plan $Plan -Machine $Machine -Catalog $Catalog
+$fetched = Install-Weights -Plan $Plan -Machine $Machine -Catalog $Catalog -LogPath $script:RunLog
 
 # ------------------------------------------------------------ step 10: wire
 Write-Step 10 'Wiring the launcher to this machine'
@@ -669,6 +696,11 @@ Write-Step 12 'Done'
 Write-Say 'Start it with hub\telamisu.bat - double-click it, or run it from a terminal.' 'White'
 Write-Host '    the page opens at http://127.0.0.1:8796/ on this machine only'
 Write-Host ('    finished videos land in ' + (Join-Path $RepoRoot 'output'))
+if (-not $Machine.comfy.found) {
+    # Said once here so the grey image buttons on the page are not a mystery: ComfyUI is a second
+    # engine this installer only detects. docs\INSTALL.md section 10 is the how-to.
+    Write-Host '    the image buttons need ComfyUI, which this installer only looks for - docs\INSTALL.md section 10'
+}
 Write-Host '    the first video is the slow one: the weights load from disk, then they are cached'
 Write-Fact 're-check later' "$RepoRoot\install.ps1 -Verify".Replace("$RepoRoot\", '.\') 'DarkGray'
 Write-Fact 'the manual path' 'docs\INSTALL.md, which stays correct whatever this installer does' 'DarkGray'

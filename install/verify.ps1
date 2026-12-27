@@ -174,6 +174,19 @@ function Get-VerifyReport {
             $rows += @{ label = 'free space ' + $d.root; verdict = $v; detail = ($d.free_gb.ToString() + ' GB free, ' + $mt) }
         }
     }
+
+    # 6. ComfyUI. The two still-image buttons are its, and this installer only ever looks for it,
+    #    never adds it. On the test PC the video half worked and the page's image mode answered
+    #    503 weeks later with nothing said at install time - so the absence is a note here, and a
+    #    note on the Done screen. Only when the probe actually asked: a machine table that was
+    #    never probed does not invent a row.
+    if ($Machine.comfy) {
+        if ([bool]$Machine.comfy.found) {
+            $rows += @{ label = 'ComfyUI (image buttons)'; verdict = 'ok'; detail = 'found at ' + (@($Machine.comfy.paths)[0]) }
+        } else {
+            $rows += @{ label = 'ComfyUI (image buttons)'; verdict = 'note'; detail = 'not found - the image buttons need it and stay grey until it is added: docs\INSTALL.md section 10 (video is unaffected)' }
+        }
+    }
     return $rows
 }
 
