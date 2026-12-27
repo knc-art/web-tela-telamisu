@@ -125,7 +125,34 @@ The limits are listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
 
 ### Fixed
 
-- **A pull that died at 63 minutes left the machine half-installed, and the log said `exit code 1`.**
+- **A still with anything but plain English in the prompt died as `500 Internal Server Error`.** Pressing
+  Generate on Qwen 2.1 said only *"ComfyUI rejected the workflow (500) - Server got itself in trouble"*,
+  while `comfy-engine.log` held the real sentence: `UnicodeDecodeError: 'utf-8' codec can't decode byte
+  0xb7 in position 674`. PowerShell 5.1's `Invoke-WebRequest` encoded the request body in the *system*
+  code page, so a middot, a Cyrillic prompt or an emoji arrived as stray single bytes that ComfyUI could
+  not decode, and the prompt was refused before a single node ran. An English prompt happened to encode
+  identically, which is why the button looked healthy in every test until someone typed a real sentence.
+  The submit now hands ComfyUI UTF-8 *bytes* with `charset=utf-8`, and every non-ASCII character in the
+  workflow is also written as a `\uXXXX` escape, so the body is 7-bit clean no matter how the client
+  encodes it. The prompt file the CLI path writes is UTF-8 without a byte-order mark for the same reason.
+  A render of a Russian prompt - winter forest, fog - carrying an em dash, a middot and a snowman emoji,
+  now lands a real 576x320 PNG in `output` (10.9 s on an RTX 5090, weights cold). 30 new checks
+  in `install/selftest/comfy-encoding-test.ps1` build that prompt from code points, submit it to a real
+  socket and demand the bytes arrive decodable and equal, and one static rule so no submit path may hand
+  `Invoke-WebRequest` a bare string again.
+
+- **The still-image buttons said the Qwen 2.1 weights were missing while they sat on another drive.**
+  The page greyed Qwen Image 2.1 out with `missing weights: ...`, but the trio was installed under the
+  Easy-Install tree on `G:` and mounted into the engine through `extra_model_paths.yaml` - the sidecar
+  only ever looked in `<ComfyUI>\models` and in the Tela weights folder, so it declared a library it
+  cannot see as absent. The sidecar now reads the `base_path:` lines out of that yaml, asks every root it
+  finds (plus the Tela folder) for each weight file, and `/imagemodels` answers with `models_roots`: the
+  exact folders it searched, printed in the page so the next wrong path is visible instead of guessed.
+  Four more checks run that yaml reader against a fake tree: a commented-out path is ignored, duplicates
+  collapse, a drive that is not plugged in is dropped, and a weight that exists only in the yaml library
+  counts as installed.
+
+
   Reported from a real install: the engine's pull ran for over an hour and exited 1 with one text
   encoder still missing, the only trace was the exit code, and a person finished the job with two
   hand-run `curl` commands. The pull's output is now kept in `install-run.log` while it runs, the

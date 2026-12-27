@@ -478,7 +478,10 @@ two graphs, not the program and not their weights.
 2. Leave it at the default location, `%USERPROFILE%\ComfyUI_windows_portable` — that is what
    Telamisu looks for. Somewhere else? Set `COMFY_HOME` to that root.
 3. Download the still-image weights through ComfyUI's own manager, or from the model pages the
-   workflow names.
+   workflow names. They do not have to sit inside ComfyUI's own `models` folder: if your library lives
+   on another drive and is mounted into ComfyUI through `extra_model_paths.yaml`, Telamisu reads that
+   same file, so a weight found through it counts as installed. The weights badge and `/imagemodels`
+   print every folder it looked in, in the order it looked.
 4. ComfyUI listens on port `8188`, and you start it yourself with its own `run_nvidia_gpu.bat`.
 
 One warning that saves a lot of head-scratching: **do not keep ComfyUI and the Tela engine loaded on
@@ -516,6 +519,8 @@ printed, in order). `install-run.log` is usually the one that names the reason.
 | Upscale refuses your `.mov` / `.webm` | no ffmpeg | step 2 |
 | Everything says "missing" on a machine that clearly has it | the folder is on a drive that moved, or a `tela-home.txt` points at an old path | step 5 |
 | The page lists no models although the weight files are on disk | the weights live on another drive and `models-dir.txt` is missing, empty, or points at a drive that is not plugged in | write the folder into `models-dir.txt` at the repo root, or set `TELA_MODELS`, then relaunch — step 5 |
+| A still image fails with "ComfyUI rejected the workflow (500) - Server got itself in trouble" | on builds before this fix the prompt was sent in the wrong encoding whenever it held something outside plain English - Cyrillic, an emoji, a curly dash - and ComfyUI refused to read the request at all; its own log said `UnicodeDecodeError: 'utf-8' codec can't decode byte 0x..` | update. On an older build, write the prompt in plain ASCII and it works; the real fix is that the prompt now goes over the wire as UTF-8 with every odd character escaped |
+| The two image buttons say `missing weights` although ComfyUI itself loads those files happily | the weights live in a library mounted through `extra_model_paths.yaml`, and an older build only looked in ComfyUI's own `models` folder and the Tela one | update — the sidecar reads that yaml now. The message itself lists every folder it searched, so the path that is missing is on the screen rather than guesswork |
 | A second launch opens a page that seems frozen | you are looking at an old tab of a stopped sidecar | close the tab, run `telamisu.bat`, open a fresh tab |
 | PowerShell: "cannot load file because running scripts is disabled" | execution policy | step 6 |
 | Antivirus quarantined `tela.exe` | false positive on an unsigned binary | restore it and exclude the folder; if you cannot verify the download, re-download from the releases page |

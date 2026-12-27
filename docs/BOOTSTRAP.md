@@ -431,6 +431,15 @@ present through winget), with `-Yes -DryRun`:
   stay grey until it is added and that video is unaffected - the state of a real machine whose
   `/image/render` answered 503 because nothing at install time had said ComfyUI was a thing that
   exists. `install.ps1` says it too, at the goals question and again at the end;
+- **one still image has been rendered for real on this box**, through the page: Qwen Image 2.1 on the
+  ComfyUI engine, a Russian prompt carrying an em dash, a middot and a snowman, 576x320 on the 8-step
+  ladder. The engine cold-started underneath the waiting render in 10.5 s, the graph ran in 10.9 s, and
+  a 404 KB PNG landed in the output folder. Two things had to be fixed before that sentence could be
+  true, and both were broken: a prompt that is not plain English reached ComfyUI as undecodable bytes
+  and the request died as a 500, and weights that live on a second drive through
+  `extra_model_paths.yaml` were reported missing because the sidecar never read that file. 30 checks in
+  `install/selftest/comfy-encoding-test.ps1` hold both open, one of them by submitting to a real socket
+  and reading the bytes back;
 - and the installer talks to a person now instead of at one: by default it prints decisions with
   their reasons and nothing else - the full plan table, the per-file skip lines and the engine's
   own output go quiet - while `install.bat -Verbose` restores every line, including each child

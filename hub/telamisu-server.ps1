@@ -318,6 +318,8 @@ $ComfyPidFile = Join-Path $SidecarDir 'telamisu-comfy.pid'   # only set when WE 
 # Optional SECOND models volume for ComfyUI (COMFY_MODELS_DIR), scanned alongside
 # ComfyUI\models when looking for the 2.1 / Z-Image weights. Empty = no extra volume.
 $ComfyModelsG = if ([string]::IsNullOrWhiteSpace($env:COMFY_MODELS_DIR)) { '' } else { $env:COMFY_MODELS_DIR.Trim().Trim('"') }
+# Cached list of every models folder ComfyUI will actually scan (built once by Get-ComfyModelRoots).
+$script:ComfyRoots = $null
 # Folders under ComfyUI\custom_nodes that still load when everything else is disabled. Keeping
 # this as a variable means the cold-start speed-up never silently costs you a node you added.
 # Empty since flux-2-klein left the model list: qwen 2.1 turbo, z-image fp8 and h3-image load only
@@ -379,11 +381,48 @@ $ComfyProbeTtlSec = 2
 $script:ComfyWarm = $null
 $ComfyWarmDeadlineSec = 300
 
+function Get-ComfyModelRoots {
+    # Every models folder ComfyUI itself will look in, in the order it looks. COMFY_MODELS_DIR is the
+    # explicit knob, but a second drive is very often mounted ONLY through ComfyUI's own
+    # extra_model_paths.yaml - and then readiness reported "missing weights" for a model that renders
+    # perfectly (this box: the whole qwen 2.1 set lives on G: through that file, with no env var set).
+    # So readiness reads the same file the engine reads: one base_path per section, weights under
+    # <base_path>/models, which is exactly how ComfyUI joins them.
+    if ($null -ne $script:ComfyRoots) { return $script:ComfyRoots }
+    $roots = @((Join-Path $ComfyHome 'ComfyUI\models'))
+    if ($ComfyModelsG) { $roots += $ComfyModelsG }
+    $yaml = Join-Path $ComfyHome 'ComfyUI\extra_model_paths.yaml'
+    try {
+        if (Test-Path -LiteralPath $yaml) {
+            foreach ($line in (Get-Content -LiteralPath $yaml -Encoding UTF8)) {
+                $t = [string]$line
+                if ($t.TrimStart().StartsWith('#')) { continue }
+                if ($t -notmatch '^\s*base_path\s*:\s*(.+?)\s*$') { continue }
+                $bp = $Matches[1].Trim().Trim('"').Trim("'").Replace('\', '/')
+                if ([string]::IsNullOrWhiteSpace($bp)) { continue }
+                $roots += ($bp.TrimEnd('/') + '/models')
+            }
+        }
+    } catch { }
+    $seen = @{}
+    $out = @()
+    foreach ($r in $roots) {
+        $full = $null
+        try { $full = [System.IO.Path]::GetFullPath($r) } catch { continue }
+        $key = $full.TrimEnd('\', '/').ToLowerInvariant()
+        if ($seen.ContainsKey($key)) { continue }
+        $seen[$key] = $true
+        if (Test-Path -LiteralPath $full) { $out += $full }
+    }
+    $script:ComfyRoots = $out
+    return $out
+}
+
 function Resolve-ComfyModelFile {
-    # A weight is "installed" if EITHER mounted model root has it: the tree under COMFY_HOME and
-    # the optional COMFY_MODELS_DIR volume, both declared in extra_model_paths.yaml. Else $null.
+    # A weight is "installed" if ANY root ComfyUI scans has it (COMFY_HOME's tree, the optional
+    # COMFY_MODELS_DIR volume, and every base_path in extra_model_paths.yaml). Else $null.
     param([string]$Rel)
-    foreach ($root in @((Join-Path $ComfyHome 'ComfyUI\models'), $ComfyModelsG) | Where-Object { $_ }) {
+    foreach ($root in (Get-ComfyModelRoots)) {
         $p = Join-Path $root $Rel
         try { if (Test-Path -LiteralPath $p) { return $p } } catch { }
     }
@@ -399,8 +438,14 @@ function Invoke-ComfyJson {
         $p = @{ Uri = ($ComfyUrl + $Path); Method = $Method; UseBasicParsing = $true; TimeoutSec = $TimeoutSec }
         if ($null -ne $Body) {
             $json = if ($Body -is [string]) { $Body } else { $Body | ConvertTo-Json -Depth 30 -Compress }
-            $p.Body = $json
-            $p.ContentType = 'application/json'
+            # Bytes, never the string. Windows PowerShell 5.1 encodes a STRING -Body in the ANSI
+            # codepage, so every character above U+007F in a prompt reaches ComfyUI as one high
+            # byte or a '?': a middot became 0xb7 and aiohttp answered 500 "UnicodeDecodeError:
+            # 'utf-8' codec can't decode byte 0xb7" before the graph was ever validated, which is
+            # the whole of "the image model failed to load" on a prompt written in Russian. Handing
+            # over the bytes we made is the one form both PowerShell versions send unchanged.
+            $p.Body = [System.Text.Encoding]::UTF8.GetBytes($json)
+            $p.ContentType = 'application/json; charset=utf-8'
         }
         $r = Invoke-WebRequest @p
         $res.status = [int]$r.StatusCode
@@ -609,6 +654,18 @@ function Stop-ComfyEngine {
     return $killed
 }
 
+function ConvertTo-AsciiJson {
+    # Last line of defence for a prompt in any language: rewrite every character above U+007F in a
+    # finished JSON document as a \uXXXX escape. That is legal JSON anywhere inside a string, and
+    # Python's decoder puts the character back, so the graph body the hub posts is 7-bit clean no
+    # matter which encoding the HTTP client happened to choose. Escaping one UTF-16 code unit at a
+    # time is deliberate: an astral character (emoji) is two units, and a decoder reassembles the
+    # high half followed by the low half.
+    param([string]$Json)
+    if ([string]::IsNullOrEmpty($Json)) { return $Json }
+    return [regex]::Replace($Json, '[^\x00-\x7F]', { param($m) '\u' + ([int][char]$m.Value).ToString('x4') })
+}
+
 function Get-QwenWorkflow {
     # Patches the saved API-format workflow (qwen21-t2i-workflow.json). The template marks its own
     # holes with {{TOKENS}}, so this never needs to know node ids or class names.
@@ -673,6 +730,7 @@ function Start-QwenRender {
     $envelope = $null
     try { $envelope = @{ prompt = ($wf.json | ConvertFrom-Json) } | ConvertTo-Json -Depth 40 -Compress }
     catch { return @{ ok = $false; error = ('could not build the /prompt envelope: ' + $_.Exception.Message) } }
+    $envelope = ConvertTo-AsciiJson $envelope
     $sub = Invoke-ComfyJson -Path '/prompt' -Method POST -Body $envelope -TimeoutSec 30
     if (-not $sub.ok -or $null -eq $sub.data -or -not $sub.data.prompt_id) {
         $detail = $null
@@ -2281,7 +2339,7 @@ function Handle-Request {
             $comfyInstalled = ((Test-Path -LiteralPath $ComfyPy) -and (Test-Path -LiteralPath $ComfyMain))
             $comfyLive = $false
             if ($tpl -and $comfyInstalled) { $comfyLive = Test-ComfyAlive }
-            $gOk = if ($ComfyModelsG) { Test-Path -LiteralPath (Join-Path $ComfyModelsG 'diffusion_models') } else { $false }
+            $roots = @(Get-ComfyModelRoots)
             $items = @()
             foreach ($k in $ImageModels.Keys) {
                 $m = $ImageModels[$k]
@@ -2301,7 +2359,10 @@ function Handle-Request {
                         $ready = $false; $why = 'graph for this model is not wired in the hub yet'
                     }
                     elseif ($missing.Count -gt 0) {
-                        $ready = $false; $why = 'missing weights: ' + ($missing -join ', ')
+                        $ready = $false
+                        # name the folders it searched: "missing weights" alone sent people off to
+                        # re-download 7 GB files that were already on disk under another drive letter
+                        $why = ('missing weights: ' + ($missing -join ', ') + ' (looked in: ' + ($roots -join ', ') + ')')
                     }
                 } else {
                     if ($null -eq (Get-ImageCheckpoint)) { $ready = $false; $why = "no image checkpoint under $ModelsDir" }
@@ -2320,7 +2381,7 @@ function Handle-Request {
             }
             Send-Json $Ctx ([ordered]@{
                 ok = $true; default = $DefaultImageModel; models = $items
-                comfy = [ordered]@{ installed = $comfyInstalled; running = $comfyLive; port = $ComfyPort; models_root = $ComfyModelsG; template = $tpl }
+                comfy = [ordered]@{ installed = $comfyInstalled; running = $comfyLive; port = $ComfyPort; models_root = $ComfyModelsG; models_roots = $roots; template = $tpl }
             })
             return
         }
@@ -2692,8 +2753,10 @@ function Handle-Request {
                     return
                 }
             }
-            # arbitrary prompt text goes through --prompt @file, never through arg quoting
-            try { Set-Content -LiteralPath $ImgPromptFile -Value $prompt -Encoding UTF8 -Force -ErrorAction Stop } catch {
+            # arbitrary prompt text goes through --prompt @file, never through arg quoting.
+            # UTF-8 without a BOM: Windows PowerShell's Set-Content -Encoding UTF8 prefixes EF BB BF,
+            # and the engine reads those three bytes as the first character of the prompt.
+            try { [System.IO.File]::WriteAllText($ImgPromptFile, $prompt, (New-Object System.Text.UTF8Encoding($false))) } catch {
                 Send-Json $Ctx ([ordered]@{ ok = $false; error = ('could not write prompt file: ' + $_.Exception.Message) }) 500; return
             }
             # free the GPU: serve and the 21 GB image DiT do not coexist on this card
