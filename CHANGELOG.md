@@ -125,6 +125,19 @@ The limits are listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
 
 ### Fixed
 
+- **The second Generate against a running ComfyUI never worked.** A press that had to start the engine
+  itself at least got as far as the engine (and died there on the encoding bug below). Every press
+  against an engine that was *already* running - adopted, or started by hand - answered *"ComfyUI was
+  stopped while this render waited in the queue - press Generate again"*, while that engine sat there
+  answering on `:8188` the whole time, and the hub log did not write one word about any of them. The
+  queue pump asks the warm-up stepper what the engine is doing, and with no cold start *of its own* in
+  flight the stepper answered `none`, which the pump read as "it died" without ever probing the port.
+  The stepper now probes: something answering means submit the prompt on the next tick, and `none`
+  finally means what it says. Both failure paths write a line to the hub log, and the message names the
+  port instead of inventing a story. Two renders pressed back to back against a warm engine finish in
+  six and seven seconds. 17 checks in the same selftest walk the stepper through every state it can
+  answer - adopted, gone, cold and coming, died mid-import, never starts, still starting - and refuse
+  the old sentence coming back.
 - **A still with anything but plain English in the prompt died as `500 Internal Server Error`.** Pressing
   Generate on Qwen 2.1 said only *"ComfyUI rejected the workflow (500) - Server got itself in trouble"*,
   while `comfy-engine.log` held the real sentence: `UnicodeDecodeError: 'utf-8' codec can't decode byte
@@ -136,7 +149,7 @@ The limits are listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
   workflow is also written as a `\uXXXX` escape, so the body is 7-bit clean no matter how the client
   encodes it. The prompt file the CLI path writes is UTF-8 without a byte-order mark for the same reason.
   A render of a Russian prompt - winter forest, fog - carrying an em dash, a middot and a snowman emoji,
-  now lands a real 576x320 PNG in `output` (10.9 s on an RTX 5090, weights cold). 30 new checks
+  now lands a real 576x320 PNG in `output` (10.9 s on an RTX 5090, weights cold). 30 checks
   in `install/selftest/comfy-encoding-test.ps1` build that prompt from code points, submit it to a real
   socket and demand the bytes arrive decodable and equal, and one static rule so no submit path may hand
   `Invoke-WebRequest` a bare string again.

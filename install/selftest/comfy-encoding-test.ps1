@@ -20,6 +20,12 @@ $Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path   # repo root: two
     The second half is the same misdiagnosis from the other side: readiness said "missing weights" for
     a set that was sitting on disk, because the hub looked in two folders while ComfyUI itself looks in
     every base_path of extra_model_paths.yaml. The fake tree below is exactly that shape.
+
+    The third half is the one that survives both fixes: a second Generate against a ComfyUI that is
+    already running. There the hub has no cold start of its own to watch, and the code used to read
+    that as "the engine died" without probing the port. The fake liveness probe at the bottom walks
+    the warm-up stepper through all six states it can be in, so an adopted engine submits and a dead
+    one says so out loud.
 #>
 
 $scratch = if ($env:TELA_SELFTEST_TMP) { $env:TELA_SELFTEST_TMP } else { $env:TEMP }
@@ -236,6 +242,76 @@ Check 'a weight that lives only on the yaml volume counts as installed' `
       ((Resolve-ComfyModelFile ('text_encoders\' + $clip)) -ne $null)
 Check 'and a weight that is nowhere really is missing' `
       ((Resolve-ComfyModelFile 'vae\qwen_image_2_1_vae_bf16.safetensors') -eq $null)
+
+# ---- the second Generate: a ComfyUI that was already running --------------------------------------
+# A render queued against an ADOPTED engine has no warm-up of ours in flight. The warm-up stepper
+# used to answer 'none' for exactly that case, so the hub called the render dead - "ComfyUI was
+# stopped while this render waited in the queue" - against an engine that was healthy on screen the
+# whole time, and wrote not one line to the log about it. First press worked after a cold start,
+# every press after it did not. The fake probe below stands in for :8188.
+$warmSrc = Get-HubFunction 'Update-ComfyWarm'
+$pumpSrc = Get-HubFunction 'Pump-ComfyJob'
+Check 'the hub still has the warm-up stepper to test' ($warmSrc -ne '')
+Check 'the hub still has the queue pump to test' ($pumpSrc -ne '')
+if ($warmSrc -eq '' -or $pumpSrc -eq '') {
+    Write-Host '  FAIL  the warm-up code is not where this test can reach it'
+    $fails++
+    $checks += 2
+} else {
+    Check 'the stepper asks whether anything answers before calling a queued render dead' `
+          ($warmSrc -match 'if \(Test-ComfyAlive\)')
+    Check 'the guess about a ComfyUI that was stopped is gone from the hub source' `
+          ($src -notmatch 'was stopped while this render waited')
+    Check 'a render the pump gives up on is written to the hub log' ($pumpSrc -match 'queued render given up')
+    Check 'a render that failed during warm-up is written to the hub log' `
+          ($pumpSrc -match 'queued render failed during warm-up')
+    Invoke-Expression $warmSrc
+    $script:FakeAlive = $false
+    function Test-ComfyAlive { return [bool]$script:FakeAlive }
+    function Write-HubLog { param([string]$Line) }
+    function Clear-ComfyProbeCache { }
+    $script:ComfyPort = 8188
+    $script:ComfyLog = 'comfy-engine.log'
+    $script:ComfyWarmDeadlineSec = 60
+
+    # one: an engine the hub adopted, or one the person started - no warm-up of ours, and it answers
+    $script:ComfyWarm = $null
+    $script:FakeAlive = $true
+    $a = Update-ComfyWarm
+    Check 'a queued render against an already-running engine is told to submit' ($a.state -eq 'up')
+    Check 'and it is not told it waited for anything' ([int]$a.waited_s -eq 0)
+
+    # two: nothing behind the port at all - 'none' keeps its real meaning
+    $script:FakeAlive = $false
+    Check 'a queue with no engine behind it still says so' ((Update-ComfyWarm).state -eq 'none')
+
+    # three: a cold start of ours that came up between two pump ticks
+    $script:ComfyWarm = @{ proc = $null; pid = 4242; started = (Get-Date).AddSeconds(-7); stage = 'x' }
+    $script:FakeAlive = $true
+    $c = Update-ComfyWarm
+    Check 'a cold engine that starts answering reports up' ($c.state -eq 'up')
+    Check 'with the seconds it really waited' ([int]$c.waited_s -eq 7)
+    Check 'and it stops being watched once it is up' ($null -eq $script:ComfyWarm)
+
+    # four: the process died mid-import
+    $dead = [pscustomobject]@{ HasExited = $true; ExitCode = 3 }
+    $script:ComfyWarm = @{ proc = $dead; pid = 4242; started = (Get-Date).AddSeconds(-3); stage = 'x' }
+    $script:FakeAlive = $false
+    $d = Update-ComfyWarm
+    Check 'a ComfyUI that died during startup fails the render instead of hanging it' ($d.state -eq 'failed')
+    Check 'naming the exit code and the log to read' ($d.error -match 'code 3' -and $d.error -match 'comfy-engine\.log')
+
+    # five: it never starts at all
+    $alive = [pscustomobject]@{ HasExited = $false; ExitCode = $null }
+    $script:ComfyWarm = @{ proc = $alive; pid = 4242; started = (Get-Date).AddSeconds(-999); stage = 'x' }
+    $e = Update-ComfyWarm
+    Check 'an engine that never answers stops being pretended about' ($e.state -eq 'failed')
+    Check 'and the message names the port and the log' ($e.error -match ':8188' -and $e.error -match 'comfy-engine\.log')
+
+    # six: still inside the grace period
+    $script:ComfyWarm = @{ proc = $alive; pid = 4242; started = (Get-Date); stage = 'x' }
+    Check 'a cold engine inside its grace period keeps the render queued' ((Update-ComfyWarm).state -eq 'starting')
+}
 
 Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ''

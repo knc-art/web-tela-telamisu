@@ -601,7 +601,16 @@ function Update-ComfyWarm {
     # throws: 'starting' means keep waiting, 'up' means submit the queued prompt now, and 'failed'
     # says so out loud instead of hanging the render.
     $w = $script:ComfyWarm
-    if ($null -eq $w) { return @{ state = 'none'; waited_s = 0; error = $null } }
+    if ($null -eq $w) {
+        # No warm-up of ours is in flight. That is the normal shape for an engine the hub ADOPTED or
+        # one the person started by hand: it answers already, and the hub never set $ComfyWarm, so
+        # answering here is what lets the queued prompt go in on the next tick. 'none' is now
+        # reserved for the one thing it should mean - the engine really went away. A second Generate
+        # against an already-running ComfyUI used to fail here with "ComfyUI was stopped while this
+        # render waited in the queue", which was true of nothing and logged nothing.
+        if (Test-ComfyAlive) { return @{ state = 'up'; waited_s = 0; error = $null } }
+        return @{ state = 'none'; waited_s = 0; error = $null }
+    }
     $waited = [math]::Round(((Get-Date) - $w.started).TotalSeconds, 1)
     if (Test-ComfyAlive) {
         Write-HubLog "comfy: engine up on :$ComfyPort pid=$($w.pid) after $waited s of warm-up"
@@ -772,12 +781,14 @@ function Pump-ComfyJob {
         if ($w.state -eq 'none') {
             $j.Remove('submit')
             $j.state = 'failed'; $j.finished = Get-Date
-            $j.error = 'ComfyUI was stopped while this render waited in the queue - press Generate again'
+            $j.error = "nothing is answering on :$ComfyPort any more - start ComfyUI and press Generate again"
+            Write-HubLog "comfy: queued render given up - ComfyUI stopped answering on :$ComfyPort while the prompt waited"
             return
         }
         if ($w.state -eq 'failed') {
             $j.Remove('submit')
             $j.state = 'failed'; $j.finished = Get-Date; $j.error = $w.error
+            Write-HubLog ("comfy: queued render failed during warm-up: " + $w.error)
             return
         }
         if ($w.state -eq 'up') {
@@ -793,7 +804,9 @@ function Pump-ComfyJob {
                 return
             }
             # Start-QwenRender installed the real running job record, so this tick stops here.
-            Write-HubLog ("comfy: queued render submitted ($($sub.prompt_id)) after $([int]$w.waited_s) s of engine warm-up")
+            $why = 'after ' + [int]$w.waited_s + ' s of engine warm-up'
+            if ([int]$w.waited_s -le 0) { $why = 'against a ComfyUI that was already running' }
+            Write-HubLog ("comfy: queued render submitted ($($sub.prompt_id)) " + $why)
             return
         }
         $j.stage = ('waiting for ComfyUI to start - ' + [int]$w.waited_s + ' s so far (a cold engine imports python + the node registry first)')
