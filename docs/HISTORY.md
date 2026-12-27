@@ -80,6 +80,16 @@ drive letters and the author's own machine paths, moved version truth into `VERS
 prototypes and a preset folder that turned out to have no references, and added the docs and CI you
 are reading. Single commit, `v1.0.0`, no imported history.
 
+**1.0.2 — the synced compare.** Comparing two renders meant playing one clip, scrubbing the other
+and guessing at the half-second between them. The Compare panel now drives both as one transport:
+whichever clip is played becomes the master and the follower mirrors its timestamp (drift past 0.3 s
+is corrected), the shorter clip stops on its last frame under an amber `END` tag while the longer one
+plays out, and one bar owns play, scrub, time and restart. The `SYNC` pill turns it off per pair —
+native controls come back when it does — and the choice is remembered. The build toolchain moved into
+the repo with it (`hub\build`): the page is rebuilt from a pinned `1.0.1` source by `_build102.js`,
+and `_sweep102.js` runs eleven checkers — the two new ones plus nine legacy checkers re-aimed at the
+repo page — and is judged by exit codes only.
+
 ## What did not come along
 
 * the private revision folders and their throwaway checker scripts, which asserted literals from an

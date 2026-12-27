@@ -1,0 +1,121 @@
+function renderCompare(){
+  const picked=HIST().filter(it=>S.sel.includes(it.key));
+  $('#cmpBtn').textContent='Compare '+Math.min(picked.length,2);
+  const box=$('#cmp');
+  cmpTeardown();
+  if(picked.length!==2){ box.classList.remove('on'); box.innerHTML=''; return; }
+  const [a,b]=picked;
+  const bothVid=a.kind!=='image' && b.kind!=='image';
+  const sync=bothVid && S.syncCmp!==false;          /* 1.0.2: synced compare is ON by default */
+  const big=it=> it.kind==='image'
+      ? `<img src="${it.url}" alt="">`
+      : `<div class="vidwrap"><video src="${it.url}"${sync?'':' controls'} muted preload="metadata" playsinline style="width:100%;border-radius:6px;display:block;background:#0a0d10"></video><span class="endtag">END</span></div>`;
+  const act=it=> it.src==='disk'
+      ? `<button class="link" data-open="${it.i}">Reveal</button>`
+      : `<a class="link" href="${it.url}" download="${escapeHtml(it.name)}">Save mp4</a> · engine copy expires ~1 h after completion`;
+  box.classList.add('on');
+  box.innerHTML=
+    `<div class="cmphead"><span class="ttl">COMPARE</span>`+
+    `<button class="syncpill${sync?' on':''}" id="cmpSync"${bothVid?'':' disabled'} title="${bothVid?'Play both clips at the same timestamp':'Sync needs two videos'}"><span class="dot"></span>SYNC ${sync?'ON':'OFF'}</button></div>`+
+    `<div class="grid2"><div>${big(a)}<div class="d">A · ${escapeHtml(a.name)}<br>${(a.bytes?fmtBytes(a.bytes)+' · ':'')+fmtTime(a.when)}<br><span class="st" id="cmpStA">ready</span> · ${act(a)}</div></div>`+
+    `<div>${big(b)}<div class="d">B · ${escapeHtml(b.name)}<br>${(b.bytes?fmtBytes(b.bytes)+' · ':'')+fmtTime(b.when)}<br><span class="st" id="cmpStB">ready</span> · ${act(b)}</div></div></div>`+
+    (sync?`<div class="cmpbar">`+
+      `<button class="pp" id="cmpPlay" title="Play or pause both">&#9654;</button>`+
+      `<input type="range" id="cmpSeek" min="0" max="1000" value="0" step="1" title="Seek both clips">`+
+      `<span class="tm" id="cmpTime">0:00 / 0:00</span>`+
+      `<span class="mst" id="cmpMaster">master A</span>`+
+      `<button class="pp rst" id="cmpRestart" title="Restart both from 0:00">&#10227;</button>`+
+    `</div>`:'');
+  $$('#cmp .link').forEach(x=>{ if(x.tagName==='BUTTON') x.addEventListener('click',()=>revealAt(+x.dataset.open)); });
+  const pill=$('#cmpSync');
+  if(pill && !pill.disabled) pill.addEventListener('click',()=>{ S.syncCmp=!(S.syncCmp!==false); renderCompare(); saveState(); });
+  if(sync) cmpSyncInit();
+}
+
+/* ---- 1.0.2 · synced compare playback. Whichever clip the user plays (or the bar
+        scrubs to) is the master; the follower mirrors its timestamp. Drift beyond
+        0.3 s is corrected on the master's timeupdate. The shorter clip stops on its
+        last frame and wears an END tag while the longer one plays on - no loop, no
+        rewind. While sync is ON the videos carry no native controls: the transport
+        bar is the only transport. Toggling SYNC off hands each clip its own controls. ---- */
+let CMP_V=[], CMP_M=null, CMP_LOCK=false, CMP_DRAG=false;
+function cmpTeardown(){
+  CMP_V.forEach(v=>{ v.onplay=null; v.onpause=null; v.onended=null; v.ontimeupdate=null; });
+  CMP_V=[]; CMP_M=null; CMP_LOCK=false; CMP_DRAG=false;
+}
+function cmpFmt(s){ s=Math.max(0,s||0); return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'); }
+function cmpPair(v){ return CMP_V[0]===v?CMP_V[1]:CMP_V[0]; }
+function cmpMaster(v){ CMP_M=v; const el=$('#cmpMaster'); if(el) el.textContent='master '+(CMP_V.indexOf(v)?'B':'A'); }
+function cmpBarTime(){
+  const m=CMP_M, tt=$('#cmpTime'); if(!m||!tt) return;
+  tt.textContent=cmpFmt(m.currentTime)+' / '+cmpFmt(m.duration||0);
+}
+function cmpStatus(){
+  CMP_V.forEach((v,ix)=>{
+    const el=$('#cmpSt'+(ix?'B':'A')); if(!el) return;
+    el.textContent = v.ended ? 'END \u00b7 '+cmpFmt(v.duration)
+      : (v.paused?'paused':'playing')+' \u00b7 '+cmpFmt(v.currentTime)+(v===CMP_M?' \u00b7 master':'');
+  });
+}
+function cmpSyncInit(){
+  CMP_V=$$('#cmp .vidwrap video'); if(CMP_V.length!==2) return;
+  cmpMaster(CMP_V[0]);
+  const play=$('#cmpPlay'), seek=$('#cmpSeek'), rst=$('#cmpRestart');
+  CMP_V.forEach(v=>{
+    v.onplay=()=>{
+      if(CMP_LOCK && cmpPair(v)===CMP_M) return;   /* this play came from the mirror, not the user */
+      cmpMaster(v); if(play) play.innerHTML='&#10074;&#10074;';
+      const o=cmpPair(v);
+      if(o && !o.ended){
+        CMP_LOCK=true;
+        if(Math.abs(o.currentTime-v.currentTime)>0.3) o.currentTime=v.currentTime;
+        const pr=o.play(); if(pr&&pr.catch) pr.catch(()=>{});
+        setTimeout(()=>{ CMP_LOCK=false; },150);
+      }
+    };
+    v.onpause=()=>{
+      const wrap=v.closest('.vidwrap'); if(wrap && v.ended) wrap.classList.add('done');
+      if(!v.ended && v===CMP_M){
+        const o=cmpPair(v);
+        if(o && !o.ended){ CMP_LOCK=true; o.pause(); setTimeout(()=>{ CMP_LOCK=false; },150); }
+      }
+      if(play) play.innerHTML=(CMP_M && !CMP_M.ended && !CMP_M.paused)?'&#10074;&#10074;':'&#9654;';
+      cmpStatus();
+    };
+    v.onended=()=>{
+      const wrap=v.closest('.vidwrap'); if(wrap) wrap.classList.add('done');
+      if(play) play.innerHTML='&#9654;';
+      cmpStatus();
+    };
+    v.ontimeupdate=()=>{
+      if(v!==CMP_M) return;
+      if(!CMP_DRAG && seek && v.duration) seek.value=Math.round(1000*v.currentTime/v.duration);
+      cmpBarTime();
+      const o=cmpPair(v);
+      if(o && !o.ended && !CMP_LOCK && Math.abs(o.currentTime-v.currentTime)>0.3){
+        CMP_LOCK=true; o.currentTime=v.currentTime; setTimeout(()=>{ CMP_LOCK=false; },150);
+      }
+      cmpStatus();
+    };
+    v.addEventListener('loadedmetadata',()=>{ if(v===CMP_M) cmpBarTime(); cmpStatus(); });
+  });
+  if(play) play.addEventListener('click',()=>{
+    const m=CMP_M; if(!m) return;
+    if(m.ended){ CMP_V.forEach(v=>{ const w=v.closest('.vidwrap'); if(w) w.classList.remove('done'); v.currentTime=0; const pr=v.play(); if(pr&&pr.catch) pr.catch(()=>{}); }); play.innerHTML='&#10074;&#10074;'; return; }
+    if(m.paused) m.play(); else m.pause();
+  });
+  if(rst) rst.addEventListener('click',()=>{
+    CMP_V.forEach(v=>{ const w=v.closest('.vidwrap'); if(w) w.classList.remove('done'); v.currentTime=0; const pr=v.play(); if(pr&&pr.catch) pr.catch(()=>{}); });
+    if(play) play.innerHTML='&#10074;&#10074;';
+  });
+  if(seek){
+    seek.addEventListener('input',()=>{
+      const m=CMP_M; if(!m||!m.duration) return;
+      const t=seek.value/1000*m.duration;
+      CMP_V.forEach(v=>{ if(!v.ended && t<=v.duration) v.currentTime=t; });
+      cmpBarTime();
+    });
+    seek.addEventListener('pointerdown',()=>{ CMP_DRAG=true; });
+    seek.addEventListener('pointerup',()=>{ CMP_DRAG=false; });
+  }
+}

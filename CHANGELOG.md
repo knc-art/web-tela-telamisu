@@ -454,6 +454,38 @@ The limits are listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
   with your yes on the command line) and what it never may (host, mirror or proxy the engine or a
   weight). `docs/BOOTSTRAP.md` is the design behind that.
 
+## [1.0.2] - 2026-12-27
+
+The synced-compare release. Comparing two renders side by side meant playing one, pausing, scrubbing
+the other, guessing at the half-second between them — and if the clips were different lengths there
+was no way to tell at a glance which had finished. Now picking two videos turns the Compare panel
+into one transport for both.
+
+### Added
+
+- **Synced compare playback** (the page's Compare panel). With two videos selected, whichever clip
+  you play — or the bar scrubs to — becomes the master and the follower mirrors its timestamp; a
+  drift past 0.3 s is corrected while playing. If one clip is shorter it stops on its last frame,
+  dims, and wears an amber `END` tag while the longer one plays on; nothing loops or rewinds. One
+  transport bar drives the pair: play/pause, a scrubber that seeks both clips (each clamped to its
+  own duration), a time readout, a `master A/B` label and a restart button. A `SYNC` pill in the
+  panel header toggles the whole thing — on by default for any two videos, off (per clip, native
+  controls return) otherwise, and greyed out unless both picks are videos. Both clips stay muted.
+  The toggle is remembered in saved state like every other control.
+- `hub/build/`: the whole build and check toolchain moves into the repo — `_build102.js` +
+  `_build102_extra.js` (page edits; the sync engine lives in `_cmp102_block.txt`) and
+  `_sweep102.js`, the 1.0.2 suite: the new `_check102sync.js` and `_verify102page.js` plus the nine
+  legacy checkers, now run against the repo page instead of `C:\AI\tela` paths.
+
+### Changed
+
+- The seven legacy checkers that hardcoded `C:/AI/tela` page paths or asserted pre-rename strings
+  (`_check52/53`, `_check53ui`, the two reviews, the two 52/53 verifiers) are retired to
+  `hub/build/legacy/`. The nine that stayed are adapted to Telamisu reality: the PNG logo lockup
+  instead of the typed wordmark, `v1.0.x` version strings, the descriptive folder-button title, the
+  `PORT`-derived HUB URL on 8796, the removed preset preview and footer — each flipped or re-aimed
+  at what the page does now, never left red.
+
 ## [1.0.1] - 2026-12-21
 
 A documentation release: no behaviour changed, only the version strings moved with the tag. The gap
