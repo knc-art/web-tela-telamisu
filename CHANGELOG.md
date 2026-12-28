@@ -454,6 +454,34 @@ The limits are listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
   with your yes on the command line) and what it never may (host, mirror or proxy the engine or a
   weight). `docs/BOOTSTRAP.md` is the design behind that.
 
+## [1.0.3] - 2026-12-27
+
+The viewing release. Three small complaints that added up: the player threw every picked clip
+into motion, a portrait image in the player was stretched to fit the stage, and the Compare
+panel had no way to fill the screen.
+
+### Added
+
+- **Full screen for the Compare panel** — a `FULL SCREEN` pill beside `SYNC` takes the whole
+  panel fullscreen: both clips, the transport bar and the captions together, on a black stage,
+  each clip letterboxed under the header so nothing stretches. The pill lights while the panel
+  is the fullscreen element; Escape exits like anywhere else.
+
+### Changed
+
+- **Autoplay is earned, not assumed.** Picking a clip in History (or walking to one with
+  PageUp/PageDown) loads it paused on its first frame — the native play button is there when
+  you want it. Only a video that *just finished generating* plays by itself, exactly once:
+  the job-done paths open it, `loop` is pinned off, and it stops on its last frame.
+- **Aspect ratio everywhere in the player.** Video and image both letterbox with
+  `object-fit: contain` — in the column (the image now shares the video's 420 px box) and in
+  full screen alike, where a clamped width used to stretch the media across the whole screen.
+  The Compare clips letterbox too, fullscreen or not.
+- The 1.0.2 checkers' version-identity assertions became release-agnostic (`v1.0.x`, with
+  title/pill/footer required to agree) so they survive the next bump as regression guards.
+- `hub/build/`: the 1.0.3 edits ride on a fresh pinned source (`src/telamisu-1.0.2.html`)
+  through `_build103.js` + `_build103_extra.js`; `_sweep103.js` runs thirteen checkers.
+
 ## [1.0.2] - 2026-12-27
 
 The synced-compare release. Comparing two renders side by side meant playing one, pausing, scrubbing

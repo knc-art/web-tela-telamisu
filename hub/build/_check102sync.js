@@ -14,12 +14,15 @@ const ok=(c,m,extra)=>{ console.log((c?'  ok   ':'  FAIL ')+m+(extra?'   '+extra
 console.log('\n=== Telamisu 1.0.2 · synced compare ===');
 console.log('  file '+FILE+'  '+html.length+' chars');
 
-/* ---------- 1 · version identity ---------- */
-console.log('\n1  version identity 1.0.2');
-ok(/<title>Telamisu v1\.0\.2<\/title>/.test(html),'title says v1.0.2');
-ok(/by KNC Studio<\/span> v1\.0\.2<\/span>/.test(html),'brand pill says v1.0.2');
-ok(/Telamisu 1\.0\.2 · local engine console/.test(html),'session card says 1.0.2');
-ok(!/v1\.0\.1/.test(html),'no 1.0.1 left anywhere');
+/* ---------- 1 · version identity (any 1.0.x release; the three version strings must agree) ---------- */
+console.log('\n1  version identity');
+ok(/<title>Telamisu v1\.0\.\d+<\/title>/.test(html),'title carries a v1.0.x version');
+ok(/by KNC Studio<\/span> v1\.0\.\d+<\/span>/.test(html),'brand pill carries a v1.0.x version');
+ok(/Telamisu 1\.0\.\d+ · local engine console/.test(html),'session card carries a 1.0.x version');
+const vt=(html.match(/<title>Telamisu v(1\.0\.\d+)<\/title>/)||[])[1];
+const vp=(html.match(/by KNC Studio<\/span> v(1\.0\.\d+)<\/span>/)||[])[1];
+const vf=(html.match(/Telamisu (1\.0\.\d+) · local engine console/)||[])[1];
+ok(vt&&vt===vp&&vp===vf,'title, pill and footer all agree',vt);
 
 /* ---------- 2 · styles ---------- */
 console.log('\n2  styles');

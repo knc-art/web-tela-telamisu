@@ -90,6 +90,13 @@ the repo with it (`hub\build`): the page is rebuilt from a pinned `1.0.1` source
 and `_sweep102.js` runs eleven checkers — the two new ones plus nine legacy checkers re-aimed at the
 repo page — and is judged by exit codes only.
 
+**1.0.3 — the viewing pass.** Picking a clip used to hurl it into playback; now a selected clip
+loads paused on its first frame and only a video that just finished generating plays by itself,
+once, stopping on its last frame. Both player surfaces letterbox instead of stretching — the image
+shares the video's box and `object-fit: contain` holds every ratio, full screen included — and the
+Compare panel grew a `FULL SCREEN` pill of its own: the whole panel, clips, bar and captions, on a
+black stage with the clips letterboxed to fit.
+
 ## What did not come along
 
 * the private revision folders and their throwaway checker scripts, which asserted literals from an

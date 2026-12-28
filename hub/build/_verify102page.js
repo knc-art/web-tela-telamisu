@@ -23,7 +23,7 @@ ok(/<\/html>\s*$/.test(h),'document closed');
 const verFile=path.join(__dirname,'..','..','VERSION');   /* repo root, two levels up from hub\build */
 const VER=fs.existsSync(verFile)?fs.readFileSync(verFile,'utf8').trim():null;
 ok(VER!==null,'VERSION file exists');
-ok(/^1\.0\.2$/.test(VER||''),'VERSION says 1.0.2', VER);
+ok(/^1\.0\.\d+$/.test(VER||''),'VERSION says a 1.0.x release', VER);
 if(VER){
   ok(h.includes('<title>Telamisu v'+VER+'</title>'),'title matches VERSION');
   ok(h.includes('by KNC Studio</span> v'+VER+'</span>'),'brand pill matches VERSION');
