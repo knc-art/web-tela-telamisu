@@ -695,7 +695,11 @@ if ($DryRun) {
 Write-Step 12 'Done'
 Write-Say 'Start it with hub\telamisu.bat - double-click it, or run it from a terminal.' 'White'
 Write-Host '    the page opens at http://127.0.0.1:8796/ on this machine only'
-Write-Host ('    finished videos land in ' + (Join-Path $RepoRoot 'output'))
+# The sidecar puts finished renders under its own engine home (Resolve-TelaHome + \output), not
+# under this folder - say the real place, or the line reads as a second install location.
+$doneOut = Join-Path $RepoRoot 'output'
+if ($Machine.engine.found) { $doneOut = Join-Path $Machine.engine.home 'output' }
+Write-Host ('    finished videos land in ' + $doneOut)
 if (-not $Machine.comfy.found) {
     # Said once here so the grey image buttons on the page are not a mystery: ComfyUI is a second
     # engine this installer only detects. docs\INSTALL.md section 10 is the how-to.
