@@ -48,44 +48,43 @@ function Set-Int4($on) {
     else { Remove-Item -LiteralPath $int4Path -Force -ErrorAction SilentlyContinue }
 }
 
-# 1 - the installer said four-bit, and the file is there.
+# 1 - the lock: profile.txt says four-bit and the 11 GB file is sitting right there, and the
+# ---- launcher boots the 19.5 GB int8 pair anyway. Branch-attached LoRAs render black.
 Set-Int4 $true; $script:DitHint = 'w4a8'
 $c = Get-EngineDitChoice -ProfileName 'dedicated'
-Check 'hint w4a8 picks the 11 GB file' ($c.checkpoint -eq $EngineCheckpointInt4) $c.checkpoint
-Check 'hint w4a8 sets --quant dit=w4a8' ($c.quant -eq 'dit=w4a8') $c.quant
-Check 'hint w4a8 swaps the LoRA to :branch' ($c.lora -like '*:branch') $c.lora
+Check 'hint w4a8 still boots the int8 file' ($c.checkpoint -eq $EngineCheckpoint) $c.checkpoint
+Check 'the lock keeps dit=int8' ($c.quant -eq 'dit=int8') $c.quant
+Check 'the lock keeps the :fold LoRA' ($c.lora -like '*:fold') $c.lora
+Check 'the retired hint is noted, not obeyed' ($c.why -like '*noted and ignored*') $c.why
 Check 'no boot warning when the chosen file exists' ((Get-EngineBootIssues -ProfileName 'small').missing.Count -eq 0) 'clean'
 
-# 2 - the installer said four-bit but the file is gone: fall back, and say why.
+# 2 - the lock holds when the four-bit file is not even on disk.
 Set-Int4 $false; $script:DitHint = 'w4a8'
 $c = Get-EngineDitChoice -ProfileName 'small'
-Check 'missing 4-bit falls back to int8' ($c.checkpoint -eq $EngineCheckpoint) $c.checkpoint
-Check 'fallback keeps dit=int8' ($c.quant -eq 'dit=int8') $c.quant
-Check 'fallback keeps the :fold LoRA' ($c.lora -like '*:fold') $c.lora
-Check 'fallback explains itself' ($c.why -like '*not in the models folder*') $c.why
+Check 'no 4-bit file on disk changes nothing' ($c.checkpoint -eq $EngineCheckpoint) $c.checkpoint
+Check 'small card still gets the int8 pair' ($c.quant -eq 'dit=int8') $c.quant
+Check 'a small card boot says the 19.5 GB pair spills' ((((Get-EngineBootIssues -ProfileName 'small').warnings) -join ' ') -like '*19.5 GB*') 'no spill warning'
 
-# 3 - the installer said int8, four-bit on disk does not change the answer.
+# 3 - the installer said int8: same answer, and the reason names the only format.
 Set-Int4 $true; $script:DitHint = 'int8'
 $c = Get-EngineDitChoice -ProfileName 'small'
-Check 'hint int8 wins over the small card' ($c.checkpoint -eq $EngineCheckpoint) $c.checkpoint
-Check 'hint int8 credits profile.txt' ($c.why -like '*profile.txt*') $c.why
-Check 'hint int8 on a small card warns at boot' ((((Get-EngineBootIssues -ProfileName 'small').warnings) -join ' ') -like '*install.bat again*') ((Get-EngineBootIssues -ProfileName 'small').warnings -join ';')
+Check 'hint int8 boots the int8 file' ($c.checkpoint -eq $EngineCheckpoint) $c.checkpoint
+Check 'the reason names the only boot format' ($c.why -like '*only video boot format*') $c.why
+Check 'hint int8 on a small card warns at boot' ((((Get-EngineBootIssues -ProfileName 'small').warnings) -join ' ') -like '*close other GPU apps*') ((Get-EngineBootIssues -ProfileName 'small').warnings -join ';')
 Check 'hint int8 on a big card stays quiet' ((((Get-EngineBootIssues -ProfileName 'dedicated').warnings) -join ' ') -notlike '*19.5 GB*') ((Get-EngineBootIssues -ProfileName 'dedicated').warnings -join ';')
 
-# 4 - no second line at all: the card decides.
+# 4 - no second line at all: every profile still boots int8. The card no longer decides.
 Set-Int4 $true; $script:DitHint = 'auto'
 $c = Get-EngineDitChoice -ProfileName 'small'
-Check 'auto + small takes four-bit when installed' ($c.checkpoint -eq $EngineCheckpointInt4) $c.checkpoint
+Check 'auto + small boots int8' ($c.checkpoint -eq $EngineCheckpoint) $c.checkpoint
 $c = Get-EngineDitChoice -ProfileName 'lite'
-Check 'auto + lite takes four-bit when installed' ($c.quant -eq 'dit=w4a8') $c.quant
+Check 'auto + lite boots int8' ($c.quant -eq 'dit=int8') $c.quant
 $c = Get-EngineDitChoice -ProfileName 'dedicated'
-Check 'auto + dedicated keeps int8' ($c.checkpoint -eq $EngineCheckpoint) $c.checkpoint
+Check 'auto + dedicated boots int8' ($c.checkpoint -eq $EngineCheckpoint) $c.checkpoint
 
-# 5 - auto on a small card with no four-bit file: boot must warn.
+# 5 - a small card with no four-bit file: the spill warning still says itself.
 Set-Int4 $false; $script:DitHint = 'auto'
-$c = Get-EngineDitChoice -ProfileName 'small'
-Check 'auto + small with no 4-bit falls back' ($c.quant -eq 'dit=int8') $c.quant
-Check 'small card with no 4-bit file warns' (((Get-EngineBootIssues -ProfileName 'small').warnings -join ' ') -like '*19.5 GB*') 'no warning'
+Check 'small card warns about the 19.5 GB pair' (((Get-EngineBootIssues -ProfileName 'small').warnings -join ' ') -like '*19.5 GB*') 'no warning'
 Check 'dedicated card with no 4-bit file stays quiet' (((Get-EngineBootIssues -ProfileName 'dedicated').warnings -join ' ') -notlike '*19.5 GB*') 'warned on a big card'
 
 # 6 - a missing checkpoint must be reported, not silently booted.

@@ -1074,7 +1074,7 @@ const CTRLS = {
     {k:'audio',   t:'select',label:'Audio', opts:['generate','none','forced'], flag:'--audio  (body key: audio)', via:'http', when:s=>s.mode!=='h3image'}
   ],
   tier:[
-    {k:'dit',    t:'select',label:'DiT quant', opts:['int8','w4a8','bf16'], flag:'--quant dit=…', via:'cli'},
+    {k:'dit',    t:'select',label:'DiT quant', opts:['int8','bf16'], flag:'--quant dit=…', via:'cli'},
     {k:'attn',   t:'select',label:'Attention quant', opts:['','attn=fp8','attn=int8'], flag:'--quant …,attn=…', via:'cli'},
     {k:'vaeDec', t:'select',label:'VAE decode quant', opts:['int8','int4','fp16'], flag:'--quant …,vae-video-dec=…', via:'cli'},
     {k:'textQ',  t:'select',label:'Text-encoder quant', opts:['auto','int8','int4','w4a8','nvfp4a8'], flag:'--quant …,text=…', via:'cli'},

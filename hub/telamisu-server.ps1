@@ -106,10 +106,11 @@ $script:ProfileNames = @('dedicated', 'lite', 'small')
 # then 'dedicated'. An unrecognised name falls back quietly: the page always shows the profile
 # actually in force, and a typo in an environment variable must never block a start.
 #
-# profile.txt may carry a SECOND line naming which DiT format to boot - 'w4a8' (the 11 GB
-# four-bit files) or 'int8' (the 19.5 GB ones) - because the installer asked the user which
-# video model they wanted and this is where that answer survives. 'auto' or no second line
-# means: decide from the card and from what is actually on disk.
+# profile.txt may carry a SECOND line naming which DiT format to boot. It is still parsed so an
+# old file keeps working, but since v1.0.4 the launcher boots the int8 pair ALWAYS: the four-bit
+# path could only attach the turbo LoRA in :branch mode, and branch-attached LoRAs render black
+# frames. A 'w4a8' line is noted on the start log and ignored. 'auto' or no second line means
+# the same thing.
 $script:DitHint = 'auto'
 if ([string]::IsNullOrWhiteSpace($DefaultProfile)) { $DefaultProfile = [string]$env:HUB_PROFILE }
 if ([string]::IsNullOrWhiteSpace($DefaultProfile) -and $PSScriptRoot) {
@@ -261,7 +262,7 @@ $HaveFfprobe = Test-Path -LiteralPath $FfprobeExe
 
 $EnginePort = 8765
 $EngineCheckpoint = 'minimax_h3_fl2va_pruned_int8_convrot.safetensors'
-$EngineCheckpointInt4 = 'minimax-h3-fl2va-int4.safetensors'   # 11 GB W4A8 twin: same modes, half the memory
+$EngineCheckpointInt4 = 'minimax-h3-fl2va-int4.safetensors'   # retired in v1.0.4: the 11 GB W4A8 twin only ever booted with the LoRA in :branch mode, which renders black. Kept named so an old serve command line still reads; nothing boots it.
 $EngineLora       = 'minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors:1:fold'
 $EngineKnots      = '1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0'
 
@@ -1733,36 +1734,24 @@ function Test-ModelPresent {
 
 function Get-EngineDitChoice {
     <# One DiT format per serve session: --checkpoint names the file and --quant dit= has to agree
-       with it. The int8 checkpoint is 19.5 GB and simply does not fit under 12 GB of VRAM, so the
-       installer asks which video model the person wants and writes that answer as the second line
-       of hub\profile.txt. Order of precedence: that answer, then the card (the two small profiles
-       prefer four-bit), then what is actually on disk - and int8 is always the fallback, because
-       that is the file every version of this project has booted from. #>
+       with it, and the turbo LoRA has to be handed over in :fold mode on an unquantized base.
+       Since v1.0.4 there is exactly ONE video boot format - the 19.5 GB int8 pair - because the
+       four-bit path could only attach the LoRA in :branch mode, and branch-attached LoRAs render
+       uniform black frames (byte-identical black mp4 across two different base checkpoints; the
+       fold render of the same prompt and seed is clean on the same hardware). The w4a8 hint in
+       profile.txt and the small/lite auto-preference are retired: a 'w4a8' hint is noted and
+       ignored, and the int4 files sitting in the models folder are never booted. #>
     param([string]$ProfileName)
-    $default = @{
+    $choice = @{
         checkpoint = $EngineCheckpoint
         quant      = 'dit=int8'
         lora       = $EngineLora
-        why        = 'the 19.5 GB int8 checkpoint'
+        why        = 'the 19.5 GB int8 checkpoint, the only video boot format'
     }
-    $want = [string]$script:DitHint
-    if ($want -notin @('w4a8', 'int8')) {
-        $want = $(if ($ProfileName -in @('small', 'lite')) { 'w4a8' } else { 'int8' })
-        $default.why = 'the 19.5 GB int8 checkpoint, the default for this setup'
-    } elseif ($want -eq 'int8') {
-        $default.why = 'the 19.5 GB int8 checkpoint, because hub\profile.txt asks for it'
+    if ([string]$script:DitHint -eq 'w4a8') {
+        $choice.why = 'the 19.5 GB int8 checkpoint - profile.txt asked for the retired four-bit path, which is noted and ignored'
     }
-    if ($want -ne 'w4a8') { return $default }
-    if (-not (Test-ModelPresent -Name $EngineCheckpointInt4)) {
-        $default.why = 'the 19.5 GB int8 checkpoint, because the 11 GB 4-bit one is not in the models folder'
-        return $default
-    }
-    return @{
-        checkpoint = $EngineCheckpointInt4
-        quant      = 'dit=w4a8'
-        lora       = ($EngineLora -replace ':fold$', ':branch')
-        why        = ("the 11 GB 4-bit checkpoint, for a small card (profile '{0}')" -f $ProfileName)
-    }
+    return $choice
 }
 
 function Get-EngineBootIssues {
@@ -1781,16 +1770,15 @@ function Get-EngineBootIssues {
         @{ what = 'the 8-step LoRA';       file = (($EngineLora -split ':')[0]) },
         @{ what = ("the text encoder the '{0}' profile names" -f $ProfileName); file = $p.te }
     )
-    if ($ProfileName -in @('small', 'lite') -and $dit.checkpoint -eq $EngineCheckpoint) {
-        # Either the 11 GB file is missing or the person asked for the big one; both end up running a
-        # model bigger than this card, so say it at the moment it can still be acted on. Never refuse.
-        if ($script:DitHint -eq 'int8') {
-            $warnings += ('you picked the 19.5 GB video model on a card this size: it is bigger than its ' +
-                          'memory and spills hard. If a render fails with out of memory, run install.bat ' +
-                          'again and take the 11 GB pair.')
+    if ($ProfileName -in @('small', 'lite')) {
+        # The int8 pair is the only video boot format since v1.0.4, and on these two small cards it
+        # is bigger than memory. Say it at the moment it can still be acted on. Never refuse.
+        if ($script:DitHint -eq 'w4a8') {
+            $warnings += ('profile.txt asked for the retired 11 GB four-bit pair; the launcher boots the ' +
+                          '19.5 GB int8 one, which is bigger than this card and spills hard')
         } else {
-            $warnings += ('the 11 GB 4-bit checkpoint (' + $EngineCheckpointInt4 + ') is not installed: this card ' +
-                          'will run the 19.5 GB one, which is bigger than its memory and spills hard')
+            $warnings += ('this card will run the 19.5 GB int8 video model, which is bigger than its ' +
+                          'memory and spills hard. If a render fails with out of memory, close other GPU apps first.')
         }
     }
     foreach ($n in $named) {
@@ -1871,7 +1859,7 @@ function Start-EngineProcess {
     try { Set-Content -LiteralPath $ServePidFile -Value $proc.Id -Encoding ASCII -Force } catch { }
     $script:Profile = $ProfileName
     $script:StartedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-    Write-HubLog ("start: profile=$ProfileName pid=$($proc.Id) vram=$($p.vram) ram=$($p.ram) gpu=$($p.gpu) te=$($p.te)")
+    Write-HubLog ("start: profile=$ProfileName pid=$($proc.Id) vram=$($p.vram) ram=$($p.ram) gpu=$($p.gpu) te=$($p.te) dit=$($dit.checkpoint) quant=$($dit.quant) lora=$($dit.lora)")
     return @{ ok = $true; pid = [int]$proc.Id; profile = $ProfileName }
 }
 

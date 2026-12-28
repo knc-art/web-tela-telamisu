@@ -64,7 +64,7 @@
   "profile_floor_vram_gb": 6,
   "video_model": {
     "question": "Which video model? Both do the same jobs - photo-to-video and text-to-video - at different sizes.",
-    "note": "The boot checkpoint and the video model have to be the same format, because the engine loads one --quant dit= for the whole session. So this is one choice covering two files, and the launcher picks the matching flag itself: dit=w4a8 for the four-bit pair, dit=int8 for the int8 pair.",
+    "note": "The boot checkpoint and the video model have to be the same format, because the engine loads one --quant dit= for the whole session. Since v1.0.4 the launcher boots the int8 pair ALWAYS and passes dit=int8 itself: the four-bit pair only ever booted with the turbo LoRA in branch mode, and branch-attached LoRAs render black frames. The light option below is retired, kept as a recipe for the engine's own CLI and for old installs.",
     "default_for": { "small": "light", "lite": "light", "dedicated": "heavy" },
     "options": [
       {
@@ -108,7 +108,7 @@
       "hf_repo": "sfumato-ai/MiniMax-H3-INT4", "hf_path": "dit/minimax-h3-fl2va-int4.safetensors",
       "url": "https://huggingface.co/sfumato-ai/MiniMax-H3-INT4/tree/main/dit",
       "pull_tier": null,
-      "note": "The same boot model in four bits. On the lite and small profiles the launcher boots THIS and passes --quant dit=w4a8, so a 12 GB card has a chance of holding it."
+      "note": "The same boot model in four bits. RETIRED in v1.0.4: it only ever booted with the turbo LoRA in branch mode, and branch-attached LoRAs render black frames, so the launcher boots the int8 pair on every profile. Kept so the file stays findable for the engine's own CLI and for installs that already have it."
     },
     {
       "id": "boot.fl2v_lora", "role": "boot", "goals": [], "profiles": [],
@@ -171,7 +171,7 @@
       "hf_repo": "sfumato-ai/MiniMax-H3-INT4", "hf_path": "dit/minimax-h3-ref2va-int4.safetensors",
       "url": "https://huggingface.co/sfumato-ai/MiniMax-H3-INT4/tree/main/dit",
       "pull_tier": "ref2va",
-      "note": "The recommended video model for a small card: 11.0 GB instead of 19.5, and the engine documents 34-43% lower VRAM for the four-bit DiTs. It loads with --quant dit=w4a8, which the launcher passes itself when this file is the one it found."
+      "note": "11.0 GB instead of 19.5, and the engine documents 34-43% lower VRAM for the four-bit DiTs. RETIRED in v1.0.4: it only ever loaded with the turbo LoRA in branch mode, and branch-attached LoRAs render black frames, so the launcher boots the int8 pair everywhere. Kept as a recipe for the engine's own CLI: tela pull ref2va --quant dit=w4a8 --quant text=w4a8."
     },
     {
       "id": "image.int8", "role": "goal", "goals": ["stills"], "profiles": [],

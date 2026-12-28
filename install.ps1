@@ -37,7 +37,7 @@ param(
     [string]$Goal = '',
     [string]$ModelsDir = '',
     [string]$Profile = 'auto',
-    [string]$VideoModel = '',          # light (11 GB four-bit) | heavy (19.5 GB int8) | '' = ask
+    [string]$VideoModel = '',          # accepted for old muscle memory: light is retired in v1.0.4 and taken as heavy
     [string]$EngineHome = '',
     [switch]$AllowSlow,
     [switch]$AllowTight,       # under -Auto, allow a drive that is short of room instead of stopping
@@ -404,46 +404,24 @@ if ($Machine.comfy.found) {
     Write-Say 'No ComfyUI here. The two still-image buttons that need it stay grey until you add it; docs\INSTALL.md section 10 shows how, and this installer will not do it for you.' 'DarkGray'
 }
 
-# ---- which video model. Both do the same jobs; only one of them fits a small card, so the
-# ---- smaller one is the recommended answer and the bigger one stays available with its warning
-# ---- printed. Nothing here decides for the user: the heavy pair is a real option on any machine.
-Write-Host ''
-$vmDefault = [string]$Catalog.video_model.default_for.($pick.profile)
-if ($VideoModel -and $VideoModel -notin @('light', 'heavy')) { Write-Warn ('-VideoModel ' + $VideoModel + ' is not a name I know: taking light or heavy.') }
-if ($Decided) {
-    # Decided with the rest, from the size of the card. Both pairs do the same jobs; the rule for
-    # which one a machine gets is the catalog's, in one place, and it is printed below like any other
-    # answer so it can be checked against the plan.
-    $vmDefault = $Decided.video_model
-}
-$vmPreset = if ($VideoModel -in @('light', 'heavy')) { $VideoModel } else { $vmDefault }
-$vmItems = @()
-foreach ($o in @($Catalog.video_model.options)) {
-    $det = [string]$o.detail
-    if ($o.id -eq $vmDefault) { $det = 'recommended for your card. ' + $det }
-    $vmItems += @{ id = $o.id; label = $o.label; detail = $det; gb = $o.gb; on = ($o.id -eq $vmPreset) }
-}
-if ($Decided) {
-    $VideoModel = $vmPreset
-} else {
-    $vmSel = Select-FromList -Title ([string]$Catalog.video_model.question) -Items $vmItems -Key 'video_model'
-    $VideoModel = $(if (@($vmSel).Count -gt 0) { [string](@($vmSel)[0].id) } else { $vmPreset })
-}
+# ---- which video model. Retired as a question in v1.0.4: the four-bit pair only ever booted
+# ---- with the turbo LoRA in :branch mode, and branch-attached LoRAs render uniform black frames
+# ---- (byte-identical black across two bases, fold clean on the same hardware, two cards). The
+# ---- launcher boots the int8 pair only, so this installer fetches the int8 pair only. A
+# ---- -VideoModel light on the command line, or an auto-decided light, is answered with a
+# ---- warning and taken as heavy.
+$vmAsked = [string]$VideoModel
+$VideoModel = 'heavy'
 $vmOpt = $null
-foreach ($o in @($Catalog.video_model.options)) { if ($o.id -eq $VideoModel) { $vmOpt = $o } }
-if ($Decided) {
-    $vmLabel = $(if ($vmOpt) { [string]$vmOpt.label } else { $VideoModel })
-    $vmGb = $(if ($vmOpt) { '   ' + [string]$vmOpt.gb + ' GB' } else { '' })
-    Write-Decide 'video model' ($vmLabel + $vmGb) $Decided.video_why
+foreach ($o in @($Catalog.video_model.options)) { if ($o.id -eq 'heavy') { $vmOpt = $o } }
+if ($vmAsked -and $vmAsked -notin @('light', 'heavy')) {
+    Write-Warn ('-VideoModel ' + $vmAsked + ' is not a name I know: taking heavy.')
+} elseif ($vmAsked -eq 'light' -or ($Decided -and [string]$Decided.video_model -eq 'light')) {
+    Write-Warn 'The four-bit video pair is retired: it only ever booted with the turbo LoRA in branch mode, and branch-attached LoRAs render black frames. Fetching the int8 pair instead.'
 }
-$machinePickedHeavy = ($Decided -and [string]$Decided.video_model -eq 'heavy')
-if ($vmOpt -and [string]$vmOpt.warning -and $VideoModel -eq 'heavy' -and -not $machinePickedHeavy) {
-    # That warning is for a card that cannot hold the pair. When the machine took the big files
-    # because the card is big enough, the same sentence reads like an apology for a choice nobody
-    # made - so it stays for a person answering in -Ask, and for a forced -VideoModel heavy on a
-    # card the catalog would have given the four-bit pair to.
-    Write-Warn ([string]$vmOpt.warning)
-}
+$vmLabel = $(if ($vmOpt) { [string]$vmOpt.label } else { 'heavy' })
+$vmGb = $(if ($vmOpt) { '   ' + [string]$vmOpt.gb + ' GB' } else { '' })
+if ($Decided) { Write-Decide 'video model' ($vmLabel + $vmGb) 'the int8 pair - the only boot format since v1.0.4' }
 Write-Say ([string]$Catalog.video_model.note) 'DarkGray'
 
 # ----------------------------------------------------------- step 5: reuse
@@ -600,7 +578,7 @@ if ($Machine.ffmpeg.found) {
 Write-Step 8 'The plan'
 $truth = @{ tiers = @(); notes = @() }
 if ($Machine.engine.found -and $Machine.engine.exe) { $truth = Get-EngineTruth -Exe $Machine.engine.exe -Catalog $Catalog }
-$DitLine = $(if ($VideoModel -eq 'light') { 'w4a8' } else { 'int8' })   # second line of hub\profile.txt: what the launcher must boot
+$DitLine = 'int8'   # second line of hub\profile.txt: the launcher boots int8 only since v1.0.4
 $tries = 0
 $approved = 'n'
 while ($true) {
@@ -646,9 +624,9 @@ if (Test-Path -LiteralPath $pfPath) {
 if ($DryRun) {
     Write-Say ('(dry run) would write ' + $pfPath + ' with: ' + $pick.profile + ' then ' + $DitLine) 'DarkGray'
 } else {
-    # line 1 = memory budgets, line 2 = which DiT format to boot (w4a8 = the 11 GB four-bit files)
+    # line 1 = memory budgets, line 2 = the retired DiT hint; int8 is the only boot format
     Set-Content -LiteralPath $pfPath -Value @($pick.profile, $DitLine) -Encoding ASCII
-    Write-Say ('hub\profile.txt  ->  ' + $pick.profile + ' + ' + $(if ($DitLine -eq 'w4a8') { 'the 11 GB four-bit video models' } else { 'the 19.5 GB int8 video models' })) 'Green'
+    Write-Say ('hub\profile.txt  ->  ' + $pick.profile + ' + the 19.5 GB int8 video models') 'Green'
 }
 if ($Machine.engine.found) {
     $hint = Join-Path $RepoRoot 'tela-home.txt'

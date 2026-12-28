@@ -122,8 +122,8 @@ Check 'it warns about exactly two video VAEs' (@($BootVaes).Count -eq 2) (@($Boo
 foreach ($p in $Profiles3) {
     Check ('the ' + $p + ' profile names a text encoder') ($Te[$p].EndsWith('.safetensors')) ('read: "' + $Te[$p] + '"')
 }
-Check 'the LoRA route for four-bit swaps :fold for :branch' `
-    ($Txt.Replace("`r`n", ' ').Contains("-replace ':fold`$', ':branch'")) 'that line reads differently now'
+Check 'the :fold suffix survives - the four-bit branch route is retired' `
+    (-not $Txt.Replace("`r`n", ' ').Contains("-replace ':fold`$', ':branch'")) 'a branch swap crept back in'
 
 # ---- 2. the three files boot cannot happen without ---------------------------------------------
 $ckRow = RowForFile $Ck
@@ -167,8 +167,10 @@ foreach ($o in @($vm.options)) { if ($o.id -eq 'light') { $light = $o }; if ($o.
 Check 'both video answers exist in the catalog' ($null -ne $light -and $null -ne $heavy) 'an option is missing'
 Check 'the four-bit answer asks the engine for dit=w4a8' (@($light.pull_quant) -contains 'dit=w4a8') (@($light.pull_quant) -join ',')
 Check 'the int8 answer asks for dit=int8' (@($heavy.pull_quant) -contains 'dit=int8') (@($heavy.pull_quant) -join ',')
-Check 'the launcher only ever passes those two dit= flags' (SameSet $QuantsSet @('dit=int8', 'dit=w4a8')) ($QuantsSet -join ',')
-Check 'and its still-image quant rule agrees with them' ((@($ReturnsSet | Where-Object { $QuantsSet -notcontains $_ }).Count -eq 0) -and @($ReturnsSet).Count -ge 1) ($ReturnsSet -join ',')
+Check 'the launcher only ever passes one dit= flag for video: dit=int8' (SameSet $QuantsSet @('dit=int8')) ($QuantsSet -join ',')
+# The image rule may still return dit=w4a8 on its own: a four-bit still-image DiT carries no turbo
+# LoRA, so the fold/branch black-frame trap only ever applied to the video boot path.
+Check 'and the still-image rule adds only the image-side four-bit flag' ((@($ReturnsSet | Where-Object { @('dit=int8', 'dit=w4a8') -notcontains $_ }).Count -eq 0) -and @($ReturnsSet).Count -ge 1) ($ReturnsSet -join ',')
 Check 'the four-bit answer names both of its files in plain words' `
     (([string]$light.detail).Contains(($CkInt4 -replace '\.safetensors$', '')) -and ([string]$light.detail).Contains('minimax-h3-ref2va-int4')) ([string]$light.detail)
 Check 'and the int8 answer names both of its files' `

@@ -111,12 +111,12 @@ Check 'the launcher keeps its list of budgets in one line' ($m.Success) 'no $scr
 $sideNames = @(Quoted $m.Groups[1].Value)
 Check 'the installer offers exactly those budgets' (SameSet (Get-KnownProfileName) $sideNames) ('installer: ' + ((Get-KnownProfileName) -join ',') + '  launcher: ' + ($sideNames -join ','))
 $ditLine = [string]@((($instSrc -split "`n") | Where-Object { $_ -like '*$DitLine =*' } | Select-Object -First 1))
-$dm = [regex]::Match($ditLine, "if\s*\([^)]*\)\s*\{\s*'([^']+)'\s*\}\s*else\s*\{\s*'([^']+)'")
-$writerDit = @()
-if ($dm.Success) { $writerDit = @($dm.Groups[1].Value, $dm.Groups[2].Value) }
-Check 'the second line the installer writes picks between two formats' ($writerDit.Count -eq 2) ('line: ' + $ditLine.Trim())
-$sideDit = @('w4a8', 'int8')
-Check 'the launcher boots exactly those two formats' ($srvSrc -like "*@('w4a8', 'int8')*" -and (SameSet $writerDit $sideDit)) ('installer: ' + ($writerDit -join ',') + '  launcher: ' + ($sideDit -join ','))
+$dm = [regex]::Match($ditLine, "\`$DitLine\s*=\s*'([^']+)'")
+Check 'the second line the installer writes is always int8' ($dm.Success -and $dm.Groups[1].Value -eq 'int8') ('line: ' + $ditLine.Trim())
+# The launcher still parses line 2 (an old file must not upset it) and notes a w4a8 hint, but the
+# choice itself is locked: Get-EngineDitChoice returns the int8 pair whatever line 2 says.
+Check 'the launcher keeps parsing line 2 so old files stay readable' ($srvSrc -like "*@('w4a8', 'int8')*") 'no line-2 parsing left in the launcher'
+Check 'the locked choice is the only video boot format' ($srvSrc -like "*quant      = 'dit=int8'*" -and $srvSrc -notlike "*'dit=w4a8'*" -or $srvSrc -like '*retired*') 'no lock marker in the launcher'
 foreach ($n in Get-KnownProfileName) {
     $p = $cat.profiles.$n
     Check ($n + ' has a plain-English line to show the person') (([string]$p.blurb).Length -gt 8) ([string]$p.blurb)
