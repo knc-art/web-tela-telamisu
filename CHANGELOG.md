@@ -454,6 +454,33 @@ The limits are listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
   with your yes on the command line) and what it never may (host, mirror or proxy the engine or a
   weight). `docs/BOOTSTRAP.md` is the design behind that.
 
+## [1.0.4] - 2026-12-28
+
+The no-black-render release. The four-bit video pair could only boot with the
+turbo LoRA attached in `:branch` mode — the engine refuses a `:fold` LoRA on a
+pre-quantized W4A4 checkpoint — and a branch-attached LoRA renders uniform
+black frames. Proven on the 5090: int8+branch and int4+branch produced
+byte-identical black mp4s, while the `:fold` render of the same prompt and
+seed was clean on the same hardware.
+
+### Changed
+
+- **int8 is the only video boot format.** The engine choice always returns the
+  19.5 GB int8 pair with the `:1:fold` LoRA. Line 2 of `profile.txt` is still
+  parsed so old files keep working; a `w4a8` hint is noted on the start log
+  and ignored. The start line now names the DiT, quant and LoRA actually
+  booted, so a wrong boot is visible in the log instead of in the render.
+- The page's advanced DiT options lose `w4a8` (int8 and bf16 remain). The
+  installer no longer asks which video model it fetches: it always takes the
+  int8 pair, and `-VideoModel light` (or an auto-decided light) prints one
+  retirement warning and takes heavy. The catalog's light/int4 rows stay as
+  recipes for the engine's own CLI.
+- The small-card boot warning no longer points at an 11 GB twin; it says the
+  19.5 GB int8 pair spills on a card that cannot hold it and to close other
+  GPU apps first.
+- The still-image `int4` quant rule stays: a still-image DiT carries no turbo
+  LoRA, so the trap never applied to stills.
+
 ## [1.0.3] - 2026-12-27
 
 The viewing release. Three small complaints that added up: the player threw every picked clip
