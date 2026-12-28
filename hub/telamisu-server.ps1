@@ -515,6 +515,15 @@ function Test-ComfyAlive {
     return $up
 }
 
+function Get-ComfyMissingError {
+    # Not just a path: on a machine that never had ComfyUI the page's image mode used to die
+    # with this line alone, which is a technical person's message for a non-technical problem.
+    # Say what to do about it, in the words the page will show.
+    return ("ComfyUI is not installed on this PC, and the still-image buttons need it (the video buttons do not). " +
+        "Install ComfyUI portable, or set COMFY_HOME to where it lives, then press Generate again - " +
+        "docs\INSTALL.md section 10 walks through it. (looked for python_embeded\python.exe and ComfyUI\main.py under $ComfyHome)")
+}
+
 function Start-ComfyEngineAsync {
     # Attach-or-spawn WITHOUT waiting. The previous Start-ComfyEngine polled /system_stats inside
     # the request for up to 150 s; on this single-threaded listener nothing else could be answered
@@ -547,12 +556,7 @@ function Start-ComfyEngineAsync {
         return $r
     }
     if (-not (Test-Path -LiteralPath $ComfyPy) -or -not (Test-Path -LiteralPath $ComfyMain)) {
-        # Not just a path: on a machine that never had ComfyUI the page's image mode used to die
-        # with this line alone, which is a technical person's message for a non-technical problem.
-        # Say what to do about it, in the words the page will show.
-        $r.error = ("ComfyUI is not installed on this PC, and the still-image buttons need it (the video buttons do not). " +
-            "Install ComfyUI portable, or set COMFY_HOME to where it lives, then press Generate again - " +
-            "docs\INSTALL.md section 10 walks through it. (looked for python_embeded\python.exe and ComfyUI\main.py under $ComfyHome)")
+        $r.error = Get-ComfyMissingError
         return $r
     }
     # The env vars are not cosmetic: a bare `python main.py` on this box reaches "To see the GUI"
@@ -2649,6 +2653,14 @@ function Handle-Request {
                 $qName = [System.IO.Path]::GetFileName($qDest)
                 if (-not (Test-Path -LiteralPath $qTpl)) {
                     Send-Json $Ctx ([ordered]@{ ok = $false; error = ("no workflow graph for $modelId yet: " + $qTpl + " is not present - the hub will not guess a graph for it") }) 503
+                    return
+                }
+                # Refuse a still whose engine cannot exist BEFORE the GPU is given up. The check is two
+                # Test-Paths; doing it after Release-EngineForStills made every failed still press cost a
+                # full stop-and-reload of serve (~35 s of weight loading) for a guaranteed 503.
+                if ((-not (Test-Path -LiteralPath $ComfyPy) -or -not (Test-Path -LiteralPath $ComfyMain)) -and
+                    (-not (Test-ComfyAlive)) -and ($null -eq $script:ComfyWarm)) {
+                    Send-Json $Ctx ([ordered]@{ ok = $false; error = ('still-image engine unavailable: ' + (Get-ComfyMissingError)) }) 503
                     return
                 }
                 $qPre = Release-EngineForStills

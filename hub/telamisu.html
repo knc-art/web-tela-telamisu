@@ -2306,9 +2306,17 @@ function jsonImageBody(){
   return b;
 }
 async function runImage(){
+  const m0=imgCur();
+  // A not-ready image model (no ComfyUI, missing weights, no graph) can only fail: the sidecar would
+  // stop serve, discover it, and restart serve - 35 s of weight reload for a guaranteed 503.
+  // Refuse here, before anything is stopped, with the words /imagemodels already carries.
+  if(m0 && m0.ready===false){
+    logLine('<span class="bad">fail</span>  '+escapeHtml(m0.label)+' cannot run yet - '+escapeHtml(m0.why||'it is not ready')+' - pick another image model, or fix that first (the video buttons do not need it)');
+    return;
+  }
   const body=jsonImageBody();
   const refKb=body.input_reference?Math.round(body.input_reference.length*3/4/1024):0;
-  logLine('<b>queue</b>  POST '+HUB+'/image/render · size='+body.size+' steps='+body.steps+' cfg='+body.cfg+' seed='+body.seed+' sampler='+body.sampler+(body.input_reference?(' · photo 1 → temp CLI --ref file ('+refKb+' kB)'):'')+(body.upscaler?(' · upscaler='+body.upscaler+' → <b>'+escapeHtml(body.name)+'.png</b> at ×2 size, chained in one CLI run'):''));
+  logLine('<b>queue</b>  POST '+HUB+'/image/render · size='+body.size+' steps='+body.steps+' cfg='+(body.cfg!=null?body.cfg:'pinned')+' seed='+body.seed+' sampler='+(body.sampler||'pinned')+(body.input_reference?(' · photo 1 → temp CLI --ref file ('+refKb+' kB)'):'')+(body.upscaler?(' · upscaler='+body.upscaler+' → <b>'+escapeHtml(body.name)+'.png</b> at ×2 size, chained in one CLI run'):''));
   logLine('note     serve :8765 is stopped for the still (the CLI cannot share RAM with the resident video stack) and restarts automatically when done');
   let r=null,j=null;
   try{
