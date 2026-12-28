@@ -476,7 +476,10 @@ two graphs, not the program and not their weights.
 1. Install ComfyUI for Windows following
    [the official guide](https://docs.comfy.org/installation/comfyui_portable_windows).
 2. Leave it at the default location, `%USERPROFILE%\ComfyUI_windows_portable` — that is what
-   Telamisu looks for. Somewhere else? Set `COMFY_HOME` to that root.
+   Telamisu looks for. Somewhere else — a ComfyUI-Easy-Install folder, another drive — write that
+   root into a one-line `comfy-home.txt` in the Telamisu folder (next to `tela-home.txt`), or set
+   the `COMFY_HOME` environment variable. Both portable layouts are understood: the official
+   `python_embeded\` and Easy-Install's `python\`.
 3. Download the still-image weights through ComfyUI's own manager, or from the model pages the
    workflow names. They do not have to sit inside ComfyUI's own `models` folder: if your library lives
    on another drive and is mounted into ComfyUI through `extra_model_paths.yaml`, Telamisu reads that

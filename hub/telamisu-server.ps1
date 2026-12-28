@@ -300,15 +300,28 @@ $env:TELA_OVERWRITE  = '1'
 # (comfy\ops.py). The 2.1 weights stay on G: and are mounted into the C: engine through
 # extra_model_paths.yaml, so nothing is copied.
 # Optional neighbour install: ComfyUI, used ONLY by the Qwen 2.1 / Z-Image still paths (they POST
-# to :8188). COMFY_HOME overrides; when it is missing those two modes say so instead of failing.
-$ComfyHome  = if (-not [string]::IsNullOrWhiteSpace($env:COMFY_HOME)) {
-  $env:COMFY_HOME.Trim().Trim('"')
-} elseif ($env:USERPROFILE) {
-  Join-Path $env:USERPROFILE 'ComfyUI_windows_portable'
-} else {
-  'C:\ComfyUI_windows_portable'
+# to :8188). Same shape as TELA_HOME: (1) the COMFY_HOME environment variable, (2) a one-line
+# comfy-home.txt in this repo's root folder, (3) ~\ComfyUI_windows_portable. When it is missing
+# those two modes say so instead of failing. Both portable layouts are probed: the official
+# ComfyUI_windows_portable ships python_embeded\, ComfyUI-Easy-Install ships python\.
+function Resolve-ComfyHome {
+  if (-not [string]::IsNullOrWhiteSpace($env:COMFY_HOME)) { return $env:COMFY_HOME.Trim().Trim('"') }
+  if ($PSScriptRoot) {
+    $hint = Join-Path (Split-Path -Parent $PSScriptRoot) 'comfy-home.txt'
+    if (Test-Path -LiteralPath $hint) {
+      $t = ((Get-Content -LiteralPath $hint -Raw) -as [string]).Trim().Trim('"')
+      if ($t) { return $t }
+    }
+  }
+  if ($env:USERPROFILE) { return (Join-Path $env:USERPROFILE 'ComfyUI_windows_portable') }
+  return 'C:\ComfyUI_windows_portable'
 }
-$ComfyPy    = Join-Path $ComfyHome 'python_embeded\python.exe'
+$ComfyHome  = Resolve-ComfyHome
+$ComfyPy    = @(
+  (Join-Path $ComfyHome 'python_embeded\python.exe'),
+  (Join-Path $ComfyHome 'python\python.exe')
+) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $ComfyPy) { $ComfyPy = Join-Path $ComfyHome 'python_embeded\python.exe' }
 $ComfyMain  = Join-Path $ComfyHome 'ComfyUI\main.py'
 $ComfyOut   = Join-Path $ComfyHome 'ComfyUI\output'
 $ComfyPort  = 8188
@@ -520,8 +533,9 @@ function Get-ComfyMissingError {
     # with this line alone, which is a technical person's message for a non-technical problem.
     # Say what to do about it, in the words the page will show.
     return ("ComfyUI is not installed on this PC, and the still-image buttons need it (the video buttons do not). " +
-        "Install ComfyUI portable, or set COMFY_HOME to where it lives, then press Generate again - " +
-        "docs\INSTALL.md section 10 walks through it. (looked for python_embeded\python.exe and ComfyUI\main.py under $ComfyHome)")
+        "Install ComfyUI portable, or point COMFY_HOME (or a comfy-home.txt next to tela-home.txt) at where it lives, " +
+        "then press Generate again - docs\INSTALL.md section 10 walks through it. " +
+        "(looked for python_embeded\python.exe or python\python.exe, and ComfyUI\main.py, under $ComfyHome)")
 }
 
 function Start-ComfyEngineAsync {
@@ -2370,7 +2384,7 @@ function Handle-Request {
                         # same lesson as /image/render: the dropdown used to say "not found" and leave
                         # the user to guess what that meant and what to do.
                         $ready = $false
-                        $why = ("ComfyUI is not installed on this PC and the image buttons need it - see docs\INSTALL.md section 10, or set COMFY_HOME to where it lives (looked under $ComfyHome)")
+                        $why = ("ComfyUI is not installed on this PC and the image buttons need it - see docs\INSTALL.md section 10, or point COMFY_HOME / comfy-home.txt at where it lives (looked under $ComfyHome)")
                     }
                     elseif ([string]::IsNullOrWhiteSpace($tplPath) -or -not (Test-Path -LiteralPath $tplPath)) {
                         $ready = $false; $why = 'graph for this model is not wired in the hub yet'
