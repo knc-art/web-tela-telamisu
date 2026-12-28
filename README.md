@@ -140,5 +140,5 @@ please do not expose it to a network.
 
 ## Version
 
-`1.0.1` — see [CHANGELOG.md](CHANGELOG.md). What came before the first public release, in private,
+`1.0.3` — see [CHANGELOG.md](CHANGELOG.md). What came before the first public release, in private,
 is [summarised here](docs/HISTORY.md).
