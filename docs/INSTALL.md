@@ -300,14 +300,16 @@ the NVMe drive, at identical output — its own measurements at an 8 GB budget p
 an RTX 4090 (+1.9% time) and **7.30 GiB** on an RTX 3090 (+2.6%), and it runs down to 3 GB. What you
 trade is minutes, not quality. Two things follow from that.
 
-**The `small` and `lite` profiles need the 4-bit text encoder.** Both name
-`text_encoders\qwen3vl_32b_minimax_h3_int4.safetensors` (13.7 GB) on the engine's command line. If
-you only installed the 25.3 GB int8 encoder, those profiles point at a file that is not there.
-`install.bat` fetches the matching one for you; by hand it is one line, and `--models` points it at
-the folder this install actually uses — without it the engine writes to `~\.tela\models`:
+**Every profile boots the 25.3 GB int8 text encoder.** Since v1.0.5 the `small` and `lite` profiles
+name `text_encoders\qwen3vl_32b_minimax_h3_int8_convrot.safetensors` too — the 4-bit encoder is
+retired, because with the locked int8 convrot checkpoint the engine coerces it to w4a8 and every
+text-to-video job renders a coherent but UNRELATED scene. Streaming the bigger file under a small
+RAM budget is the documented degraded start: slower, identical output — minutes, not quality.
+If the encoder is missing, `install.bat` fetches it for you; by hand it is one line, and `--models`
+points it at the folder this install actually uses — without it the engine writes to `~\.tela\models`:
 
 ```powershell
-tela pull ref2va --yes --gpu auto --models "G:\tela\models" --quant dit=w4a8 --quant text=w4a8
+tela pull ref2va --yes --gpu auto --models "G:\tela\models" --quant dit=w4a8 --quant text=int8
 ```
 
 **The video model itself comes in both formats and the installer asks which one you want.** The

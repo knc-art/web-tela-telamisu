@@ -66,12 +66,13 @@ Scale them to your hardware; the engine will happily spill to disk on a smaller 
 | Profile | `--vram` | `--ram` | GPU share | text encoder weight |
 |---|---|---|---|---|
 | `dedicated` | `28gb` | `64gb` | 85 % | `qwen3vl_32b_minimax_h3_int8_convrot.safetensors` |
-| `lite` | `10gb` | `14gb` | 40 % | `qwen3vl_32b_minimax_h3_int4.safetensors` |
-| `small` | `7gb` | `12gb` | 40 % | `qwen3vl_32b_minimax_h3_int4.safetensors` |
+| `lite` | `10gb` | `14gb` | 40 % | `qwen3vl_32b_minimax_h3_int8_convrot.safetensors` |
+| `small` | `7gb` | `12gb` | 40 % | `qwen3vl_32b_minimax_h3_int8_convrot.safetensors` |
 
 `small` is for a card with 10 GB of VRAM or less. Both of its budgets sit *under* what the card
-actually has, because a budget bigger than the GPU is how an out-of-memory death starts. It needs the
-4-bit text encoder on disk, and it is the profile the installer recommends the 11 GB four-bit video
+actually has, because a budget bigger than the GPU is how an out-of-memory death starts. Every
+profile names the same int8 convrot text encoder — the 4-bit one must NOT be used (see the
+garbage warning below) — and it is the profile the installer recommends the 11 GB four-bit video
 pair for: the sidecar checks the boot files before it launches and names the one that is missing
 instead of letting the engine die part-way through.
 

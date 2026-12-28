@@ -50,13 +50,13 @@
     },
     "lite": {
       "vram": "10gb", "ram": "14gb", "gpu_limit": 40,
-      "text_encoder": "qwen3vl_32b_minimax_h3_int4.safetensors",
+      "text_encoder": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
       "needs_vram_gb": 11, "needs_ram_gb": 14,
       "blurb": "a mid card, or a machine that stays in daily use"
     },
     "small": {
       "vram": "7gb", "ram": "12gb", "gpu_limit": 40,
-      "text_encoder": "qwen3vl_32b_minimax_h3_int4.safetensors",
+      "text_encoder": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
       "needs_vram_gb": 6, "needs_ram_gb": 12,
       "blurb": "8-10 GB cards; budgets sit under the card on purpose so it cannot ask for more than it has"
     }
@@ -138,22 +138,22 @@
       "note": "The sound in the video. Silent video is possible; a corrupt file is not."
     },
     {
-      "id": "te.int8", "role": "profile", "goals": [], "profiles": ["dedicated"],
+      "id": "te.int8", "role": "profile", "goals": [], "profiles": ["dedicated", "lite", "small"],
       "subdir": "text_encoders", "filename": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
       "approx_gb": 25.28, "enabled": true, "gated": false,
       "hf_repo": "Comfy-Org/MiniMax-H3", "hf_path": "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
       "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/text_encoders",
       "pull_tier": "ref2va",
-      "note": "Highest fidelity. The dedicated profile names this file, so it must exist before that profile can start."
+      "note": "Named by ALL THREE profiles since v1.0.5: the four-bit encoder under the locked int8 convrot DiT feeds garbage embeddings, so text-to-video renders coherent but unrelated scenes. Streaming this file under a small RAM budget is the documented degraded start - slower, identical output."
     },
     {
-      "id": "te.int4", "role": "profile", "goals": [], "profiles": ["lite", "small"],
+      "id": "te.int4", "role": "profile", "goals": [], "profiles": [],
       "subdir": "text_encoders", "filename": "qwen3vl_32b_minimax_h3_int4.safetensors",
-      "approx_gb": 13.71, "enabled": true, "gated": false,
+      "approx_gb": 13.71, "enabled": false, "gated": false,
       "hf_repo": "sfumato-ai/MiniMax-H3-INT4", "hf_path": "text_encoders/qwen3vl_32b_minimax_h3_int4.safetensors",
       "url": "https://huggingface.co/sfumato-ai/MiniMax-H3-INT4",
       "pull_tier": "ref2va",
-      "note": "11.6 GB lighter than int8 and quicker at reading your prompt. The lite and small profiles name THIS file - the guide used to never mention it."
+      "note": "RETIRED in v1.0.5: no profile names it any more. With the locked int8 convrot DiT the engine coerces it to w4a8 and every text-to-video job renders an unrelated scene (verified: sunflower-car prompt, glass sphere out). Kept findable for old installs; safe to delete to free 13.7 GB."
     },
     {
       "id": "ref2va.int8", "role": "goal", "goals": ["video"], "profiles": [], "variant": "heavy",

@@ -275,7 +275,13 @@ $EngineKnots      = '1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0'
 # That line is NORMAL on a small box, not a failure: the engine streams weights from NVMe and the
 # output is identical. Pick the profile by the smallest of (free RAM, VRAM):
 #   dedicated = the whole GPU to us and >=55 GB of RAM free (int8 text encoder, 25.3 GB on disk)
-#   lite      = a shared or smaller box, 12-24 GB VRAM (int4 text encoder, 14.7 GB on disk)
+#   lite      = a shared or smaller box, 12-24 GB VRAM (same int8 text encoder as dedicated)
+#               The int4 encoder (qwen3vl_32b_minimax_h3_int4.safetensors) is NOT an option on any
+#               profile: with the locked int8 convrot DiT it coerces to w4a8 and feeds garbage
+#               embeddings, so every text-to-video job renders a coherent but UNRELATED scene
+#               (verified 1.0.4: sunflower-car prompt rendered a glass sphere; same with and
+#               without the turbo LoRA). Streaming the 25.3 GB encoder under a small RAM budget is
+#               the documented degraded start - slower, identical output.
 #   small     = a card at or below 10 GB VRAM, 8 GB included. Its budgets sit UNDER the card on
 #               purpose - a cap larger than the card invites OOM, and the engine's own measured
 #               figures at an 8 GB cap are a 7.43 GiB peak on a 4090 (+1.9%) and 7.30 GiB on a
@@ -283,8 +289,8 @@ $EngineKnots      = '1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0'
 #               Get-EngineBootIssues checks it before we start, not inside tela.exe.
 $Profiles = [ordered]@{
     dedicated = @{ vram = '28gb'; ram = '64gb'; ram_gb = 64; gpu = '85'; te = 'qwen3vl_32b_minimax_h3_int8_convrot.safetensors' }
-    lite      = @{ vram = '10gb'; ram = '14gb'; ram_gb = 14; gpu = '40'; te = 'qwen3vl_32b_minimax_h3_int4.safetensors'  }
-    small     = @{ vram = '7gb';  ram = '12gb'; ram_gb = 12; gpu = '40'; te = 'qwen3vl_32b_minimax_h3_int4.safetensors'  }
+    lite      = @{ vram = '10gb'; ram = '14gb'; ram_gb = 14; gpu = '40'; te = 'qwen3vl_32b_minimax_h3_int8_convrot.safetensors' }
+    small     = @{ vram = '7gb';  ram = '12gb'; ram_gb = 12; gpu = '40'; te = 'qwen3vl_32b_minimax_h3_int8_convrot.safetensors' }
 }
 
 # Environment the engine (and `tela doctor`) must see. Children inherit our block.
