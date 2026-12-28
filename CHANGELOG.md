@@ -454,6 +454,34 @@ The limits are listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
   with your yes on the command line) and what it never may (host, mirror or proxy the engine or a
   weight). `docs/BOOTSTRAP.md` is the design behind that.
 
+## [1.0.5] - 2026-12-28
+
+The right-prompt release. Text-to-video was rendering coherent but UNRELATED
+scenes (prompt: soldering iron, output: cricket). Root cause: the `lite` and
+`small` profiles still booted the int4 text encoder under the locked int8
+convrot checkpoint; the engine coerces it to w4a8 and feeds garbage
+embeddings, so the prompt is ignored. A/B on the 5090, same command with only
+the encoder swapped: int4 gave a glass sphere for a "red sports car in a
+sunflower field" prompt, the matching int8 convrot encoder rendered exactly
+that. Photo-to-video hides the bug because the first frame dominates, which is
+why it survived the whole black-render hunt unremarked.
+
+### Fixed
+
+- All three profiles boot `qwen3vl_32b_minimax_h3_int8_convrot.safetensors`.
+  The int4 encoder is retired in the catalog (`enabled: false`, safe to
+  delete, 13.7 GB freed) and banned by comment in the sidecar; streaming the
+  25.3 GB file under a small RAM budget is the documented degraded start —
+  slower, identical output. `docs/ENGINE.md` and `docs/INSTALL.md` follow.
+- The model selector prefers the `int8_convrot` hit from `/v1/models`, so the
+  page names the checkpoint the launcher actually booted.
+- Generate now stays disabled while the engine is up but still loading
+  weights, with a spinning "loading" banner state — the offline/loading/live
+  story reads at a glance instead of failing a click.
+- The moiré guard warns below 0.13 MP on long clips (the engine corrupts
+  small frames on both GPUs and both engine versions — an upstream bug); the
+  old guard only knew 320×320 and missed 416×224 entirely.
+
 ## [1.0.4] - 2026-12-28
 
 The no-black-render release. The four-bit video pair could only boot with the
