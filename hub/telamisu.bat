@@ -62,12 +62,32 @@ for %%d in (output uploads logs) do if not exist "%TELA_HOME%\%%d" mkdir "%TELA_
 if not exist "%TELA_SPILL_DIR%" mkdir "%TELA_SPILL_DIR%" 2>nul
 
 rem --- already running? then do not start a second one -----------------------
+rem ...but only when what answers is serving THIS folder's page at THIS folder's version. A sidecar
+rem started from a copy of the app that has since moved - a USB stick pulled out, a folder renamed -
+rem keeps the port and answers the browser with its own "UI file is absent" note; an older version
+rem left running answers with its own older page. Either way the port is released and this folder's
+rem copy is started instead. A sidecar serving a real, current page is left alone.
+set "VER="
+if exist "%HERE%..\VERSION" for /f %%v in ('type "%HERE%..\VERSION"') do set "VER=%%v"
 curl.exe -s -f -o nul -m 2 "http://127.0.0.1:%HUB_PORT%/healthz" 2>nul
-if not errorlevel 1 (
-  echo Telamisu is already answering on http://127.0.0.1:%HUB_PORT%/ - opening it.
-  start "" "http://127.0.0.1:%HUB_PORT%/"
-  exit /b 0
-)
+if errorlevel 1 goto startsidecar
+curl.exe -s -m 3 "http://127.0.0.1:%HUB_PORT%/" 2>nul | findstr /c:"<title>Telamisu v%VER%" >nul 2>&1
+if not errorlevel 1 goto alreadyup
+echo.
+echo  A Telamisu sidecar is answering on port %HUB_PORT% but is not serving this folder's
+echo  page - it was started from a copy of the app that has since moved or been unplugged,
+echo  or an older version was left running. Stopping it, then starting this folder's copy.
+echo.
+for /f "tokens=2" %%p in ('powershell.exe -NoProfile -Command "(Get-NetTCPConnection -LocalPort %HUB_PORT% -State Listen -ErrorAction SilentlyContinue ^| Select-Object -First 1).OwningProcess"') do taskkill /PID %%p /F >nul 2>&1
+ping -n 2 127.0.0.1 >nul
+goto startsidecar
+
+:alreadyup
+echo Telamisu is already answering on http://127.0.0.1:%HUB_PORT%/ - opening it.
+start "" "http://127.0.0.1:%HUB_PORT%/"
+exit /b 0
+
+:startsidecar
 
 rem --- honest warning, but still start: the page can show what is missing ----
 if not exist "%TELA_HOME%\bin\tela.exe" (
