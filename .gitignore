@@ -28,6 +28,8 @@
 
 # --- local machine overrides (never commit your paths) ---
 tela-home.txt
+# where ComfyUI lives on this PC (copy comfy-home.example.txt, never commit your own)
+comfy-home.txt
 # where the bootstrap installer put the weights, so the launcher can find them again
 models-dir.txt
 # the profile the bootstrap installer measured for this PC
@@ -40,6 +42,8 @@ hub/config.local.ps1
 
 # --- screenshots you drop in while testing ---
 docs/img/scratch/
+# selftest scratch (install/selftest writes its temp fixtures here)
+.selftest-tmp/
 
 # --- OS / editors ---
 Thumbs.db

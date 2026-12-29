@@ -2364,6 +2364,20 @@ function Handle-Request {
             $comfyInstalled = ((Test-Path -LiteralPath $ComfyPy) -and (Test-Path -LiteralPath $ComfyMain))
             $comfyLive = $false
             if ($tpl -and $comfyInstalled) { $comfyLive = Test-ComfyAlive }
+            # A ComfyUI the HUB spawned is ours - a tela CLI still (H3-Image) can shut it down to get
+            # the card. One the user started from their own launcher is not ours to kill, so a tela
+            # still pointed at it can only earn the 409 from /image/render, plus ~35 s of weight
+            # reload on the way to it. Say so HERE, where the dropdown can gray that row out.
+            $comfyOurs = $false
+            if ($comfyLive -and (Test-Path -LiteralPath $ComfyPidFile)) {
+                $minePid = 0
+                $pidRaw = try { ((Get-Content -LiteralPath $ComfyPidFile -Raw) -as [string]).Trim() } catch { '' }
+                if ([int]::TryParse($pidRaw, [ref]$minePid)) {
+                    $comfyOurs = ($null -ne (Get-Process -Id $minePid -ErrorAction SilentlyContinue))
+                }
+            }
+            $gpuHeld = ($comfyLive -and -not $comfyOurs)
+            $gpuHeldWhy = ("ComfyUI is holding the GPU on :$ComfyPort and was not started by this hub, so a tela CLI still cannot get the card - close that ComfyUI or press Free GPU, or pick Qwen Image 2.1 Turbo, which renders on it")
             $roots = @(Get-ComfyModelRoots)
             $items = @()
             foreach ($k in $ImageModels.Keys) {
@@ -2391,6 +2405,7 @@ function Handle-Request {
                     }
                 } else {
                     if ($null -eq (Get-ImageCheckpoint)) { $ready = $false; $why = "no image checkpoint under $ModelsDir" }
+                    elseif ($gpuHeld) { $ready = $false; $why = $gpuHeldWhy }
                 }
                 $items += [ordered]@{
                     id = $k; label = $m.label; backend = $m.backend
@@ -2406,7 +2421,7 @@ function Handle-Request {
             }
             Send-Json $Ctx ([ordered]@{
                 ok = $true; default = $DefaultImageModel; models = $items
-                comfy = [ordered]@{ installed = $comfyInstalled; running = $comfyLive; port = $ComfyPort; models_root = $ComfyModelsG; models_roots = $roots; template = $tpl }
+                comfy = [ordered]@{ installed = $comfyInstalled; running = $comfyLive; ours = $comfyOurs; gpu_held = $gpuHeld; gpu_held_why = $gpuHeldWhy; port = $ComfyPort; models_root = $ComfyModelsG; models_roots = $roots; template = $tpl }
             })
             return
         }

@@ -25,6 +25,20 @@ What it works out by itself
 Every one of those choices is printed with the reason next to it, and the same words are saved
 in install-log.txt in this folder. If something goes wrong, that file is the thing to send.
 
+
+How long it takes - read this before you think it broke
+-------------------------------------------------------
+
+The files you downloaded are small. The model files are not: the installer pulls about 41 GB for
+video on a 12 GB card, and about 61 GB if you also want the still-image buttons. That is 1 to 4
+hours on a normal home connection, and it looks boring while it happens - one large file at a
+time, a bar that seems to sit still for many minutes on the 25 GB one. It has not hung. Leave the
+window open. If you are unsure whether it is still working, watch the size of the models folder in
+another window: if it is growing, so is the install.
+
+Interrupting it is safe. Run install.bat again and it takes up where it stopped, skipping what is
+already there at the right size.
+
 It needs no administrator rights. It does not install a service, a scheduled task or a firewall
 rule, and it only ever listens on this machine. To start the studio on later days, double-click
 hub\telamisu.bat

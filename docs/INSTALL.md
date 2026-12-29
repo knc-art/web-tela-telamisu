@@ -261,6 +261,16 @@ genuinely optional — add whatever you want a button for, and the page greys ou
   (19.5 GB) → `models\diffusion_models\`
 * [`ostris_h3_image_vae_fp16.safetensors`](https://huggingface.co/ostris/ostris_h3_image_vae)
   (1.1 GB) → `models\vae\`
+* it reuses the same 25.3 GB `text_encoders\qwen3vl_32b_minimax_h3_int8_convrot.safetensors` the video
+  models boot with, so it costs no extra encoder
+
+**The Tela engine and ComfyUI use the same four subfolder names** — `diffusion_models\`,
+`text_encoders\`, `vae\`, `loras\` — which is why one library can serve both through
+`extra_model_paths.yaml` (section 10). Two folders that look alike are still not the same thing,
+though: the engine reads the folder named in `models-dir.txt`, and ComfyUI reads its own
+`ComfyUI\models`. Dropping a Qwen 2.1 weight into the Tela folder, or an H3-Image weight into
+ComfyUI's, leaves the file sitting there unread — the weights badge keeps calling it missing. Move it to
+the other folder rather than renaming anything.
 
 ### The ×2 upscale button
 
@@ -478,10 +488,12 @@ two graphs, not the program and not their weights.
 1. Install ComfyUI for Windows following
    [the official guide](https://docs.comfy.org/installation/comfyui_portable_windows).
 2. Leave it at the default location, `%USERPROFILE%\ComfyUI_windows_portable` — that is what
-   Telamisu looks for. Somewhere else — a ComfyUI-Easy-Install folder, another drive — write that
-   root into a one-line `comfy-home.txt` in the Telamisu folder (next to `tela-home.txt`), or set
-   the `COMFY_HOME` environment variable. Both portable layouts are understood: the official
-   `python_embeded\` and Easy-Install's `python\`.
+   Telamisu looks for. Somewhere else — a ComfyUI-Easy-Install folder, another drive — copy
+   `comfy-home.example.txt` to `comfy-home.txt` in the Telamisu folder (next to `tela-home.txt`) and put
+   your path on its one line, or set the `COMFY_HOME` environment variable. Both portable layouts are
+   understood: the official `python_embeded\` and Easy-Install's `python\`. **Those files are read once,
+   when the hub starts** — editing one does nothing until you close the Telamisu window and run
+   `hub\telamisu.bat` again. Same rule as `tela-home.txt`.
 3. Download the still-image weights through ComfyUI's own manager, or from the model pages the
    workflow names. They do not have to sit inside ComfyUI's own `models` folder: if your library lives
    on another drive and is mounted into ComfyUI through `extra_model_paths.yaml`, Telamisu reads that
@@ -493,6 +505,18 @@ One warning that saves a lot of head-scratching: **do not keep ComfyUI and the T
 the same graphics card at the same time.** They will fight over VRAM and the loser dies with an
 error that looks like a model bug. Telamisu stops the engine before a command-line pass and restarts
 it afterwards for exactly this reason — you only have to remember it for ComfyUI.
+
+There is one case Telamisu cannot fix for you: a ComfyUI **you** started from your own launcher. It
+answered on `:8188`, but the hub did not spawn it, so the hub will not kill it — and the Tela engine
+then cannot get the card. You will know because **the H3-Image row in the model dropdown goes grey**,
+with the reason under it in red. Close that ComfyUI (or press **Free GPU**) and reload the page, and the
+row comes back. Qwen 2.1 Turbo and Z-Image are unaffected: those render *on* that ComfyUI, so an
+instance you started yourself is exactly what they want.
+
+**Which still-image model on a small card.** On 8–12 GB, use **Qwen Image 2.1 Turbo** — it runs inside
+ComfyUI, takes ~4 seconds warm, and never has to swap weights with the video engine. H3-Image wants the
+card to itself, restarts the engine ~18 s each way, and is the one to leave for a 24–32 GB machine. The
+dropdown picks Qwen by default for that reason.
 
 ## 11. When something is wrong
 
@@ -526,6 +550,7 @@ printed, in order). `install-run.log` is usually the one that names the reason.
 | The page lists no models although the weight files are on disk | the weights live on another drive and `models-dir.txt` is missing, empty, or points at a drive that is not plugged in | write the folder into `models-dir.txt` at the repo root, or set `TELA_MODELS`, then relaunch — step 5 |
 | A still image fails with "ComfyUI rejected the workflow (500) - Server got itself in trouble" | on builds before this fix the prompt was sent in the wrong encoding whenever it held something outside plain English - Cyrillic, an emoji, a curly dash - and ComfyUI refused to read the request at all; its own log said `UnicodeDecodeError: 'utf-8' codec can't decode byte 0x..` | update. On an older build, write the prompt in plain ASCII and it works; the real fix is that the prompt now goes over the wire as UTF-8 with every odd character escaped |
 | The first still works and every one after it says "ComfyUI was stopped while this render waited in the queue" | on builds before this fix, a prompt queued against a ComfyUI that was *already* running was assumed dead without the port ever being asked, and the log wrote nothing about it | update. On an older build, close ComfyUI first and let Telamisu start it itself - the path that starts the engine was the one that worked |
+| The H3-Image row in the model dropdown is greyed and says ComfyUI is holding the GPU | something answers on `:8188` that this hub did not start — a ComfyUI from your own launcher. The hub leaves it alone, so the Tela engine cannot get the card, and the row is disabled instead of failing with a `409` | close that ComfyUI or press **Free GPU**, then reload the page (F5) — the grey-out is refreshed on page load. Or just use Qwen 2.1 Turbo, which renders on that ComfyUI |
 | The two image buttons say `missing weights` although ComfyUI itself loads those files happily | the weights live in a library mounted through `extra_model_paths.yaml`, and an older build only looked in ComfyUI's own `models` folder and the Tela one | update — the sidecar reads that yaml now. The message itself lists every folder it searched, so the path that is missing is on the screen rather than guesswork |
 | A second launch opens a page that seems frozen | you are looking at an old tab of a stopped sidecar | close the tab, run `telamisu.bat`, open a fresh tab |
 | PowerShell: "cannot load file because running scripts is disabled" | execution policy | step 6 |

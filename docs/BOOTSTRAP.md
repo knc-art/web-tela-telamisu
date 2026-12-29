@@ -278,6 +278,13 @@ questions from the screen to the machine without removing the answers from the r
 - **ComfyUI is detect-only.** Two still-image buttons want it. The installer finds it if it is there,
   records the path, and if it is not, says which two buttons will be grey and moves on. It never
   installs ComfyUI and never rearranges its directory.
+- **Something answering on `:8188` is not the same as *ours*.** The hub only kills a ComfyUI it spawned,
+  tracked by the pid it wrote at launch. A ComfyUI the user started from their own launcher is left
+  alone — it is their process, and killing it would be the installer crossing its own line. What the hub
+  does instead is admit the consequence: the tela-backed image models are reported not-ready with the
+  reason, and the page greys those rows. That is also why the folder paths (`tela-home.txt`,
+  `comfy-home.txt`, `models-dir.txt`) are read once at start-up and never re-probed mid-session: the
+  sidecar's answer about what can run has to stay as true as the answer it gave on `/healthz`.
 - **The saved profile is a small git-ignored file: `hub/profile.txt`.** It follows the `tela-home.txt`
   habit — plain text, machine-local — rather than overloading that file, because the two
   answers change on different clocks: the engine folder moves when you reinstall, the profile changes

@@ -7,13 +7,31 @@ All notable changes to Telamisu are documented here. The format follows
 The version number lives in [`VERSION`](VERSION) and is read by the sidecar at start-up, so a
 release bump is one line there plus a matching `vX.Y.Z` tag.
 
-## [Unreleased]
+## [1.0.6] - 2026-12-29
 
-The repository is private while the install path is being fixed. Nothing here is a release yet; the
-point of the list is that every item is a bug somebody could actually hit on a smaller machine.
+The first release meant for somebody else's PC. Everything below is a bug someone could actually hit,
+mostly on a smaller card, found by installing this on a second machine instead of only on the one it
+was written on.
+
+**Before you download:** `install.bat` fetches the engine and the weights themselves, from GitHub and
+Hugging Face. The first run needs roughly **50 GB of free disk** (about 61 GB if you also want
+still-images) and **1–4 hours** on a normal broadband connection. A stalled-looking progress bar in
+that window is a large download, not a broken zip. [`docs/INSTALL.md`](docs/INSTALL.md) has the exact
+file list with sizes, and how to copy an existing `models` folder to a second PC instead of
+downloading it again.
+
+**What this PC needs:** Windows 10/11, PowerShell 5.1 or newer, an NVIDIA card with **8 GB or more**
+(12 GB for stills alongside video) and 32 GB of RAM is comfortable. A machine below that is stopped
+before the first byte is downloaded, with the measurement that failed on screen.
 
 ### Added
 
+- **Two files that tell a second PC where things live.** `tela-home.example.txt` and
+  `comfy-home.example.txt` ship as one-line placeholders. Copy either to its name without
+  `.example` — `tela-home.txt`, `comfy-home.txt` — and put your own folder in it, and the launcher uses
+  that instead of guessing. Without them it looks for the engine in the usual places and ComfyUI at
+  `%USERPROFILE%\ComfyUI_windows_portable`; on the official portable install that needs no file at all.
+  Both `.txt` names are git-ignored, so nobody commits their own paths.
 - **One-click setup**: double-click `install.bat`. It measures the graphics card, memory and drives and
   decides by itself the four things it used to ask about — which drive the weights go on, what you want
   to make, which video model this card can hold, and how much memory the engine may use — printing each
@@ -125,6 +143,16 @@ The limits are listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
 
 ### Fixed
 
+- **An image model that cannot run is now greyed out, not offered.** On a second PC the model dropdown
+  still offered H3-Image, a press answered `409`, and nothing said why. The hub now works out whether
+  the ComfyUI answering on `:8188` is *its own* — the pid file it wrote, with that pid still alive —
+  versus one started from the user's own launcher. When something holds the port and it is not ours,
+  every tela-backed image model is reported not-ready with the reason, because a tela CLI still cannot
+  get the card. In the page, a not-ready option gets `disabled` plus the reason as its tooltip, a clipped
+  reason in the label, and the full sentence in red under the dropdown; `runImage` had already refused
+  before giving up the GPU. If *every* model is not-ready nothing is disabled — a dropdown where nothing
+  is selectable explains less than one that explains itself. The grey-out refreshes on page load, so
+  closing ComfyUI needs an F5.
 - **The second Generate against a running ComfyUI never worked.** A press that had to start the engine
   itself at least got as far as the engine (and died there on the encoding bug below). Every press
   against an engine that was *already* running - adopted, or started by hand - answered *"ComfyUI was
@@ -428,6 +456,17 @@ The limits are listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
   `profile.txt` still does not apply to a still, and `docs/ENGINE.md` says why in one paragraph.
 
 ### Docs
+
+- **Written for somebody who has never seen this machine.** `README.md` opens with the honest part
+  before the download: the repo is ~2.5 MB, the installer fetches ~50 GB itself, and a first run is
+  1–4 hours — so a slow progress bar is not a broken zip. `docs/INSTALL.md` adds the still-image folder
+  naming (the Tela engine and ComfyUI use the *same* four subfolder names, so nothing is renamed — but
+  they are two different folders and a weight in the wrong one just sits there unread), the rule that
+  `tela-home.txt` / `comfy-home.txt` / `models-dir.txt` are read once at start-up so editing one needs a
+  hub restart, and a short section on which still model to pick on an 8–12 GB card. A new
+  troubleshooting row covers the greyed H3-Image row and what an outside ComfyUI on `:8188` means.
+  `docs/BOOTSTRAP.md` records the decision behind it: something answering on the port is not the same as
+  something the hub owns, and the hub does not kill what it did not start.
 
 - `docs/BOOTSTRAP.md` keeps the two halves of the four-bit route apart, because they are two different
   commands. What `tela pull` is asked to fetch follows the engine's published recipe

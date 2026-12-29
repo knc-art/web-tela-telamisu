@@ -38,6 +38,13 @@ output. You install it yourself, point `TELA_HOME` at it, and Telamisu drives it
   spills to disk — same output, slower.
   [Check your card in 30 seconds](docs/INSTALL.md#0-will-this-run-on-this-pc).
 
+**Before you download, the honest part.** This repository is about 2.5 MB of scripts, docs and one HTML
+page. The engine and its ~50 GB of weights are fetched by `install.bat` from GitHub and Hugging Face, so
+a first run from a clean machine takes **1–4 hours** on a normal broadband connection and needs roughly
+**50 GB free** to start (≈61 GB with still-images, ≈120 GB if you want every model). A progress bar that
+looks stuck in that window is a large download, not a broken zip. If a second PC already has the weights,
+[copy the folder instead](docs/INSTALL.md#a-second-pc-copy-the-folder-instead-of-downloading-again).
+
 ## Run it
 
 **Nothing installed yet?** Double-click `install.bat` in this folder — [START-HERE.txt](START-HERE.txt)
@@ -84,7 +91,7 @@ Everything is optional; the defaults are what this project runs on.
 | `TELA_SPILL_DIR` | launcher, sidecar | scratch a render writes. Defaults to `spill` beside the weights, so a long render fills the drive you chose for them |
 | `HUB_PORT` / `TELAMISU_PORT` | launcher, sidecar | port for the page (default `8796`). The page also accepts `?port=` and remembers it |
 | `HUB_PROFILE` | launcher | `dedicated` (default) or `lite` |
-| `COMFY_HOME` | sidecar | ComfyUI root for the still-image modes (default `%USERPROFILE%\ComfyUI_windows_portable`) |
+| `COMFY_HOME` | sidecar | ComfyUI root for the still-image modes. Order: env → `<repo>\comfy-home.txt` → `%USERPROFILE%\ComfyUI_windows_portable`. Copy `comfy-home.example.txt` to start one; read at hub start-up, so restart after editing |
 | `COMFY_MODELS_DIR` | sidecar | an extra models volume mounted into ComfyUI, if you keep weights on another drive |
 | `FFMPEG_HOME` | sidecar | folder with `ffmpeg.exe` / `ffprobe.exe`, if they are not on `PATH` |
 
@@ -140,5 +147,6 @@ please do not expose it to a network.
 
 ## Version
 
-`1.0.3` — see [CHANGELOG.md](CHANGELOG.md). What came before the first public release, in private,
-is [summarised here](docs/HISTORY.md).
+`1.0.6` — see [CHANGELOG.md](CHANGELOG.md). Downloads are on
+[Releases](https://github.com/knc-art/web-tela-telamisu/releases); `docs/HISTORY.md` summarises what came
+before the first public one.
