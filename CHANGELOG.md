@@ -31,6 +31,11 @@ A download-and-run fix for the one mode that could not run at all.
   `out of memory` from the GPU preflight, which left the page saying only "engine down?" while
   the real line scrolled past - and says what to do about it (Free GPU, close the other GPU app).
 
+**Verified after release on two real machines:** an RTX 5090 (video and H3-Image stills) and an
+RTX 3060 with 12 GB VRAM and 32 GB RAM (video, Qwen Image 2.1 Turbo and Z-Image Turbo stills). On
+the 3060 the video engine only starts once the GPU is actually free - press **Free GPU** first if
+a ComfyUI you launched yourself is holding the card.
+
 ## [1.0.6] - 2026-12-29
 
 The first release meant for somebody else's PC. Everything below is a bug someone could actually hit,
