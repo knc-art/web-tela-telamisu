@@ -90,7 +90,8 @@ function New-InstallPlan {
          files    ordered rows @{ id label path route state gb note }
          pull     tiers to hand to `tela pull`
          pull_quant  the --quant dit=/text= pair that matches the video model chosen
-         video_model/video_label/video_warning  the light(11 GB)/heavy(19.5 GB) answer
+         video_model/video_label/video_warning  the pair the plan fetches: heavy(19.5 GB),
+                                  always - since v1.0.4, with the spill warning under 16 GB
          direct   rows to download straight from Hugging Face
          total_gb present_gb fetch_gb
          profile  name + budgets + why

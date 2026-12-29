@@ -71,11 +71,17 @@ window, type cmd, press Enter, then type the line and press Enter.
 On a 12 GB RTX 3060
 -------------------
 
-Expect it to choose the shared memory budgets and the 11 GB four-bit video model, about 41 GB of
+Expect it to choose the shared memory budgets and the 19.5 GB int8 video pair, about 58 GB of
 files, and roughly 74 GB free on the drive it picks - the files plus room for one render at a
 time. If no drive has that much room it stops and tells you, before downloading anything; say
 install.bat -DryRun to see the same numbers with nothing downloaded.
 
-A 3060 is a patient card: a short clip takes minutes rather than seconds. If a render fails part
-way through with an out-of-memory message, run install.bat -Ask and take the smaller video model -
-whatever is already downloaded stays where it is.
+It will also print a warning that the video model is bigger than a 12 GB card. That is honest,
+not a mistake: since v1.0.4 there is only one video pair to install. The smaller four-bit one was
+retired because it rendered black frames every time, so there is no "take the smaller model"
+answer any more - the installer would fetch the same 19.5 GB files either way.
+
+A 3060 is a patient card: a short clip takes minutes rather than seconds, and the overflow spills
+to disk. If a render fails part way through with an out-of-memory message, close ComfyUI and
+Chrome's hardware acceleration, keep the clips short, and make your stills with Qwen Image 2.1
+Turbo, which fits comfortably on this card.

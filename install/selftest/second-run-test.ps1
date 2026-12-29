@@ -114,8 +114,12 @@ function TotalAgain {
 # install fits in %TEMP%. Every file gets the same size, which is what lets the pretend network
 # answer every request with the right number of bytes.
 $Cat = Get-Content -LiteralPath (Join-Path $Repo 'install\catalog.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+# The text encoder row has to be the one a small profile actually names. Since v1.0.5 all three
+# profiles name te.int8 and te.int4 is retired - enabled=false with no profile under it - so a row
+# for it never reaches a plan at all, and this install would cover five downloaded files instead of
+# six: 5 x 0.01 rounds to 0.0 GB, and every sum below would be checking zero against zero.
 $keep = @('boot.fl2va_dit', 'boot.fl2va_dit_int4', 'boot.fl2v_lora', 'boot.audio_vae',
-          'te.int4', 'ref2va.int4', 'image.vae', 'upscale.relayvsr')
+          'te.int8', 'ref2va.int4', 'image.vae', 'upscale.relayvsr')
 $kept = @($Cat.files | Where-Object { $keep -contains [string]$_.id })
 $Cat | Add-Member -NotePropertyName files -NotePropertyValue $kept -Force
 foreach ($f in @($Cat.files)) { $f.approx_gb = 0.01 }

@@ -58,7 +58,7 @@ silently — each one is printed as it is made:
 |---|---|---|
 | **Where the weights go** | the fixed drive that can actually hold the files *plus* the render scratch, fastest first; the drive Windows lives on is used but flagged | `-ModelsDir E:\tela\models` |
 | **What you want to make** | a video from a photo, a video from words, and the ×2 sharpen. Still images are left out: +21 GB and a second program for two buttons | `-Goal video,upscale` or `-Ask` |
-| **Which video model** | the 11 GB four-bit pair below 16 GB of video memory, the 19.5 GB pair above | `-VideoModel heavy` |
+| **Which video model** | the 19.5 GB int8 pair, on every machine — since v1.0.4 there is only one; a card under 16 GB is told it will spill | `-VideoModel heavy` |
 | **How much memory the engine may use** | the card sets the ceiling, the RAM decides whether that ceiling is reachable — 12 GB of memory steps the budgets down | `-Profile lite` |
 
 Two situations stop it before a single byte comes down, because a download that dies at 80 % is worse
@@ -126,13 +126,16 @@ NVIDIA GeForce RTX 4090, 24564 MiB, 566.14
   short clip. If you have an integrated GPU (Intel/AMD graphics only, no NVIDIA card) this will not
   run at all; the engine needs CUDA.
 * **8–12 GB VRAM** — an RTX 3060 12 GB is the common one here. This works, on the `lite` budget, and
-  the installer offers you two video models and recommends the lighter one: the 11 GB four-bit pair
-  (`dit=w4a8`, plus the 13.7 GB four-bit text encoder instead of the 25 GB one) comes to about **41 GB
-  free for video alone, about 61 GB if you also want stills**. The 19.5 GB int8 pair is still offered —
-  it is what the engine's benchmarks were taken with — but its model is bigger than the card, so the
-  engine spills the overflow to disk, it runs slower, and a render can fail with out of memory; that
-  warning is printed and the choice is still yours. 32 GB of system RAM is comfortable where 16 GB is
-  tight. Nobody has timed either pair on a real 12 GB card yet, so those are budgets, not promises.
+  it installs the same video pair as every other machine: the 19.5 GB int8 one, about **58 GB free
+  for video alone, about 61 GB if you also want stills**. There is no smaller video model to choose:
+  the 11 GB four-bit pair was retired in v1.0.4 because it only ever booted with the turbo LoRA in
+  branch mode, and branch-attached LoRAs render uniform black frames — the installer fetches the
+  int8 pair whatever you answer. So the plan prints a warning that the model is bigger than the
+  card, and it means it: the overflow spills to disk, a clip takes minutes rather than seconds, and
+  a render can fail with out of memory. Close ComfyUI and Chrome's hardware acceleration before a
+  render, and keep clips short. Still images are the comfortable part — Qwen Image 2.1 Turbo fits on
+  8 GB with room to spare. 32 GB of system RAM is comfortable where 16 GB is tight. Nobody has
+  timed this on a real 12 GB card end to end, so those are budgets, not promises.
 * **GTX 16 / GTX 10 series** — not supported by the prebuilt engine. RTX only.
 * **AMD Radeon** — not supported. CUDA only.
 
@@ -319,23 +322,22 @@ If the encoder is missing, `install.bat` fetches it for you; by hand it is one l
 points it at the folder this install actually uses — without it the engine writes to `~\.tela\models`:
 
 ```powershell
-tela pull ref2va --yes --gpu auto --models "G:\tela\models" --quant dit=w4a8 --quant text=int8
+tela pull ref2va --yes --gpu auto --models "G:\tela\models" --quant dit=int8 --quant text=int8
 ```
 
-**The video model itself comes in both formats and the installer asks which one you want.** The
-four-bit pair —
+**There is one video model, and it is the int8 pair.** The four-bit pair —
 [`diffusion_models/minimax-h3-ref2va-int4.safetensors`](https://huggingface.co/sfumato-ai/MiniMax-H3-INT4)
 plus its matching boot checkpoint `minimax-h3-fl2va-int4.safetensors`, 11.0 GB each instead of 19.5 —
-is what is recommended under 16 GB of VRAM, and the engine's own numbers put it 34–43% lower in VRAM.
-The int8 pair is the one the benchmarks were taken with and stays on offer everywhere; on a small
-card the installer says plainly that it spills hard and can fail with out of memory, then does what
-you asked, because it is your machine.
+was retired in v1.0.4. It only ever loaded with the turbo LoRA in `:branch` mode, and branch-attached
+LoRAs render uniform black frames, so the launcher boots the int8 checkpoint, the `dit=int8` quant and
+the `:fold` LoRA on every machine. Nothing asks you which one you want, and there is no smaller pair to
+switch to if a render runs out of memory on a small card: on a card under 16 GB the plan says plainly
+that the model is bigger than the card, the overflow spills to disk, and a render can fail. What helps
+is getting other programs off the GPU and keeping clips short.
 
-The two cannot be mixed inside one run — the engine loads a single `--quant dit=` for the whole
-session — so the second line of `hub\profile.txt` records your answer (`w4a8` or `int8`) and the
-launcher boots the matching checkpoint, quant flags and LoRA (`:branch` for four-bit, `:fold` for
-int8). Changed your mind? Run `install.bat` again: only those two files differ, everything else you
-already downloaded stays put.
+The two formats cannot be mixed inside one run anyway — the engine loads a single `--quant dit=` for the
+whole session. An older `hub\profile.txt` may still carry a `w4a8` second line; `install.bat -Verify`
+reports that the retired pair was asked for and that the int8 one boots regardless.
 
 Budget-wise, `small` asks the engine for 7 GB of VRAM and 12 GB of RAM — deliberately *under* an 8 GB
 card, because a budget larger than the card is how you get an out-of-memory death. If the drive
@@ -357,14 +359,13 @@ robocopy "E:\tela-models" $dst /E /COPY:DAT /DCOPY:DAT /R:2 /W:5 /NP /MT:8
 Then, in order:
 
 1. `tela doctor` in a new window — it reads that folder and says what it can see.
-2. Put two lines in `hub\profile.txt`, or let `install.bat` write them: the budget profile —
-   `dedicated`, `lite` or `small` — and the video model to boot, `w4a8` for the 11 GB four-bit pair or
-   `int8` for the 19.5 GB one. Both belong to the *machine*, so the second PC usually wants different
-   answers from the first; the launcher and the page both read that file, and `HUB_PROFILE` still wins
-   if you set it. A file with only the first line is fine — the launcher then picks from the card and
-   from whichever pair is on disk. Copied a folder that only has one of the two? Then the second line
-   has to name the one you copied: `install.bat -Verify` compares the two and says so in one sentence
-   rather than letting the engine fail on a file that is not there.
+2. Put the budget profile in `hub\profile.txt`, or let `install.bat` write it: `dedicated`, `lite` or
+   `small`. It belongs to the *machine*, so the second PC usually wants a different answer from the
+   first; the launcher and the page both read that file, and `HUB_PROFILE` still wins if you set it.
+   A file with only that one line is fine — the launcher picks the video model from the card, and
+   since v1.0.4 there is only one model it can pick (the int8 pair). An older `profile.txt` may carry
+   a second line naming `w4a8`; `install.bat -Verify` says out loud that the retired four-bit pair was
+   asked for and the launcher boots the int8 one anyway.
 3. One engine per graphics card. Close ComfyUI while it renders — the two fight over VRAM and the
    loser dies.
 4. The page listens on `127.0.0.1` only, on purpose. It drives the card in the same box as the page,
@@ -541,7 +542,7 @@ printed, in order). `install-run.log` is usually the one that names the reason.
 | "no Tela engine at …\bin\tela.exe" | Telamisu is looking in the wrong folder | step 5, or set `TELA_HOME` |
 | A red weights badge naming a file | that file is not in the folder the engine was told to use | put it in `%LOCALAPPDATA%\tela\models\<subfolder>` — mind the dot-folder gotcha in step 3 |
 | Engine starts then dies, out of memory | the card is too full | close ComfyUI and Chrome's hardware acceleration; try the `lite` profile |
-| Log: "this card will run the 19.5 GB one, which is bigger than its memory" | a small card is starting the big video model — the 11 GB pair was never installed, or was declined | it is a warning, not a stop: renders still start, they just spill and can fail. `install.bat` again and take the 11 GB pair if a video fails |
+| Log: "this card will run the 19.5 GB one, which is bigger than its memory" | a card under 16 GB is starting the only video model there is | it is a warning, not a stop: renders still start, they just spill to disk and can fail. Close ComfyUI and Chrome's hardware acceleration, keep clips short, and make stills on Qwen Image 2.1 Turbo instead |
 | `-Verify`: "profile.txt asks for … but it is not under …" | the second line of `hub\profile.txt` names the other video model than the files on disk (common after copying a `models` folder) | run `install.bat` and pick the model you actually have, or fetch the other pair |
 | `preload_codecs degraded to disk` | RAM is tight | `lite` profile, or more free RAM; renders still finish |
 | Render fails around 90 % with a write error | disk full — spill files are greedy | free 20 GB; delete old `spill\` contents when nothing is rendering |

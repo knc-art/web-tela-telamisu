@@ -230,7 +230,40 @@ Check 'the four questions are each printed as a decision' (@([regex]::Matches($p
 # assignment the first time anybody ran install.bat - unit checks on the decision function could never
 # see it, because it happened one line outside them.
 Check 'the answers are not stored in the -Auto switch itself' (@([regex]::Matches($ps1, '\$Auto\s*=')).Count -eq 0) 'install.ps1 assigns to $Auto, which is a [switch] - the first real run dies at that line'
-Check 'the out-of-memory warning is not aimed at a card that was given the big pair legitimately' ($ps1 -match '-not \$machinePickedHeavy') 'a 32 GB card gets scolded about 16 GB cards for a choice it did not make'
+# The out-of-memory warning, checked on the screen rather than by a variable name.
+#
+# This check used to grep install.ps1 for '-not $machinePickedHeavy', because until v1.0.4 the
+# installer ASKED which video pair to take: a plan could be heavy because the person chose it or
+# because the card could hold it, and the warning about 19.5 GB files firing out of memory was
+# printed in both cases - so a 32 GB card got scolded about 16 GB cards for a choice it did not
+# make. Commit d2c3575 retired the question (the four-bit pair only ever booted with a branch-attached
+# LoRA, which renders black frames), so every install is heavy and the only thing left to decide is
+# whether the card can hold it. That decision moved to install\plan.ps1, where the warning now sits
+# behind the measured VRAM against 16 GB - and a grep for a variable name in install.ps1 cannot see
+# code in another file. So both halves are checked the way a person would: the plan is shown for a
+# 32 GB card and for a 12 GB one, and the screen is read.
+$script:Shown = @()
+function Write-Host {
+    param([Parameter(ValueFromRemainingArguments = $true)]$Message,
+          [object]$ForegroundColor, [switch]$NoNewline)
+    $script:Shown += ((@($Message) | ForEach-Object { [string]$_ }) -join ' ')
+}
+$autoGoals = @($Catalog.goals | Where-Object { @($Catalog.auto.goals) -contains [string]$_.id })
+function Scolded {
+    <# Show the plan the installer would print - the int8 pair, which is what it fetches for every
+       card now - and hand back the lines that talk about running out of video memory. #>
+    param($m, [string]$ProfileName)
+    $plan = New-InstallPlan -Machine $m -Catalog $Catalog -Goals $autoGoals -ProfileName $ProfileName `
+                            -ModelsDir 'C:\tela\models' -VideoModel 'heavy'
+    $script:Shown = @()
+    $null = Show-Plan -Plan $plan -Machine $m -Goals $autoGoals
+    return @($script:Shown | Where-Object { $_ -match 'out of memory' })
+}
+$warned32 = @(Scolded -m (Machine -Vram 32 -Ram 32 -Disks @((Disk 'C' 400 931 'nvme'))) -ProfileName 'dedicated')
+$warned12 = @(Scolded -m (Machine -Vram 12 -Ram 16 -Disks @((Disk 'C' 400 931 'nvme'))) -ProfileName 'lite')
+Check 'the out-of-memory warning is not aimed at a card that was given the big pair legitimately' (@($warned32).Count -eq 0) ('a 32 GB card gets scolded about 16 GB cards for a choice it did not make: ' + ((@($warned32) | Select-Object -First 1)))
+Check 'and a card that cannot hold the int8 pair is still warned in the same words' (@($warned12).Count -ge 1) 'no out-of-memory warning for a 12 GB card taking the 19.5 GB pair'
+Remove-Item Function:\Write-Host -ErrorAction SilentlyContinue
 $prompts = (Get-Content -LiteralPath (Join-Path $Repo 'install\prompts.ps1') -Raw -Encoding UTF8)
 Check 'prompts.ps1 knows the mode' ($prompts -match '\[switch\]\$Auto') 'Initialize-Ui'
 Check 'an answer nobody typed is logged even when it is not printed' ($prompts -match 'no-question answer') 'no log line'

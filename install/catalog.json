@@ -29,7 +29,7 @@
     "spill_reserve_gb": 20,
     "headroom_gb": 10,
     "why": "the weights, the engine's spill files and your finished videos all want the same fast drive",
-    "space_note": "video on its own is about 34 GB with the 11 GB four-bit models or about 58 GB with the 19.5 GB ones; stills add about 21 GB. Spill files and finished videos want room on the same drive.",
+    "space_note": "video on its own is about 58 GB - the int8 pair is the only video model since v1.0.4; stills add about 21 GB. Spill files and finished videos want room on the same drive.",
     "ssd_note": "an SSD or NVMe is strongly preferred - the engine streams weights off this drive during every render, so a spinning disk makes every video slower even when it is half empty.",
     "drive_question": "Which drive should it live on?"
   },
@@ -38,7 +38,7 @@
     "why": "The no-questions path (double-click install.bat) takes these goals without asking: a video from a photo, a video from words, and the x2 sharpen. 'stills' is left out on purpose - about 21 GB more, and those two buttons need ComfyUI, which this installer only detects. Run install.bat -Ask to choose for yourself.",
     "drive_rule": "the fastest fixed drive that can hold the files plus the render scratch and the headroom, biggest first. A drive that cannot hold the files is never picked, and if none can, the run stops and says so instead of starting a download that dies partway.",
     "ram_rule": "the graphics card sets the budget profile; the installed memory can only step it DOWN (lite to small), never up.",
-    "video_rule": "the catalog's default_for that profile: the 11 GB four-bit pair below 16 GB of video memory, the 19.5 GB int8 pair above it.",
+    "video_rule": "the catalog's default_for that profile - the 11 GB four-bit pair below 16 GB of video memory, the 19.5 GB int8 pair above it. Since v1.0.4 the installer fetches the int8 pair whatever this rule answers, and says so when it overrides.",
     "overrule": "install.bat -Ask asks every question; -Goal, -ModelsDir, -VideoModel and -Profile override one answer each while the rest stay decided."
   },
   "profiles": {
@@ -81,7 +81,7 @@
         "detail": "minimax_h3_fl2va_pruned_int8_convrot + minimax_h3_ref2va_pruned_int8_convrot: 39.1 GB, the quality the engine's benchmarks were taken with.",
         "gb": 39.1,
         "pull_quant": ["dit=int8", "text=int8"],
-        "warning": "each file is 19.5 GB and the engine keeps that model resident while it renders. On a card under 16 GB it spills hard and a render can fail with out of memory. If you take this and it fails, run install.bat again and take the 11 GB pair: everything else you already downloaded stays put."
+        "warning": "each file is 19.5 GB and the engine keeps that model resident while it renders. On a card under 16 GB it spills hard and a render can fail with out of memory. There is no smaller video pair to switch to: the 11 GB four-bit one was retired in v1.0.4 because it rendered black frames, so installing again fetches these same files. What does help - close ComfyUI and Chrome's hardware acceleration before a render, keep clips short, and make your stills with Qwen Image 2.1 Turbo, which fits."
       }
     ]
   },
@@ -99,7 +99,7 @@
       "hf_repo": "Comfy-Org/MiniMax-H3", "hf_path": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
       "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/diffusion_models",
       "pull_tier": null,
-      "note": "The engine boots from THIS file whatever mode you press, because the launcher starts serve with --checkpoint set to it. Not an optional extra. Skipped when you take the 11 GB four-bit pair, which boots the entry below instead."
+      "note": "The engine boots from THIS file whatever mode you press, because the launcher starts serve with --checkpoint set to it. Not an optional extra. Since v1.0.4 nothing skips it: the entry below was the only alternative, and the launcher does not boot it."
     },
     {
       "id": "boot.fl2va_dit_int4", "role": "boot", "goals": [], "profiles": [], "variant": "light",
@@ -162,7 +162,7 @@
       "hf_repo": "Comfy-Org/MiniMax-H3", "hf_path": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
       "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/tree/main/diffusion_models",
       "pull_tier": "ref2va",
-      "note": "The model behind photo-to-video and text-to-video at full int8 weight. `tela pull ref2va --yes --quant dit=int8 --quant text=int8` fetches it with checksums. On a card under 16 GB the four-bit entry below is the one that fits."
+      "note": "The model behind photo-to-video and text-to-video at full int8 weight. `tela pull ref2va --yes --quant dit=int8 --quant text=int8` fetches it with checksums. There is no smaller entry to fall back on since v1.0.4: a card under 16 GB boots this one and spills - the warning above says what helps."
     },
     {
       "id": "ref2va.int4", "role": "goal", "goals": ["video"], "profiles": [], "variant": "light",

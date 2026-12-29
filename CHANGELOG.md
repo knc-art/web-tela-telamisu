@@ -143,6 +143,24 @@ The limits are listed in [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md).
 
 ### Fixed
 
+- **The installer stopped telling small-card owners to do something impossible.** When a video ran out
+  of memory on a card under 16 GB, the warning — and `START-HERE.txt`, and three places in
+  `docs/INSTALL.md` — said to run `install.bat` again and take the 11 GB four-bit pair. That pair was
+  retired in v1.0.4, because it only ever booted with the turbo LoRA in branch mode and branch-attached
+  LoRAs render uniform black frames. Installing again fetches the same 19.5 GB files whatever you
+  answer, so the advice led to a re-download and the same warning. The warning now says there is no
+  smaller video pair and what actually helps: other programs off the GPU, shorter clips, and stills on
+  Qwen Image 2.1 Turbo. Same story in the docs, and `docs/INSTALL.md` no longer claims the installer
+  offers two video models.
+- **The installer's own self-tests were wrong about two things, and one of them hid a real bug.**
+  `second-run-test.ps1` still modelled an install containing the retired four-bit encoder, so its plan
+  was five 0.01 GB files, every total rounded to 0.0, and four checks compared zero with zero — passing
+  arithmetic over an empty plan. `auto-test.ps1` grepped for a variable deleted in v1.0.4, so it failed
+  while the production code was right; it now runs the real plan on a fake 32 GB card and a fake 12 GB
+  card and requires the big card *not* to be scolded and the small one *to* be. And a real one: naming a
+  models folder on a drive the probe could not measure — a USB stick plugged in after the scan — left
+  the drive's medium blank instead of saying `unknown`, which is what `Get-DriveFree` promises; free
+  space is still never invented, and the "could not be measured" warning still fires.
 - **An image model that cannot run is now greyed out, not offered.** On a second PC the model dropdown
   still offered H3-Image, a press answered `409`, and nothing said why. The hub now works out whether
   the ComfyUI answering on `:8188` is *its own* — the pid file it wrote, with that pid still alive —

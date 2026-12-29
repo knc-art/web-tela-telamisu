@@ -512,7 +512,8 @@ function Select-AutoAnswers {
                       and a ComfyUI install for two buttons that need a second engine.
          profile      Select-InstallProfile, then stepped DOWN if the RAM cannot carry it. The card
                       decides the ceiling; the memory decides whether that ceiling is reachable.
-         video model  the catalog's pick for that profile (four-bit below 16 GB).
+         video model  the catalog's pick for that profile.
+                       Since v1.0.4 the installer fetches the int8 pair whatever it picks.
          folder       the fixed drive that can actually hold the estimate plus the engine's scratch
                       and the headroom, fastest first, then biggest. It never picks a drive that
                       cannot hold the files, and if none can, it says so instead of starting a
@@ -533,7 +534,7 @@ function Select-AutoAnswers {
         profile = ''; profile_why = ''
         video_model = ''; video_why = ''
         goal_ids = @(); goals_why = ''; skipped = @()
-        estimate_gb = 0.0; free_gb = -1.0; need_gb = 0.0; media = ''
+        estimate_gb = 0.0; free_gb = -1.0; need_gb = 0.0; media = 'unknown'
         notes = @()
     }
 
@@ -678,9 +679,14 @@ function Select-AutoAnswers {
 
     # Price whichever folder was decided on, including one a person named on the command line.
     $dv = Get-DriveFree -Path $out.models_dir -Disks @($Machine.disks)
+    # What the folder sits ON is answered separately from what is free on it. Get-DriveFree always
+    # names the medium, and says 'unknown' when it cannot - a drive named on the command line that is
+    # not in the table the probe read (a USB stick added after it, a letter that does not exist here)
+    # has no measurable space, but the answer must still say what it thinks the medium is rather than
+    # come back blank and let the caller print an empty fact.
+    $out.media = [string]$dv.media
     if ($dv.ok) {
         $out.free_gb = [double]$dv.free_gb
-        $out.media = [string]$dv.media
         if ($out.free_gb -lt $out.need_gb) {
             $short = [math]::Round(($out.need_gb - $out.free_gb), 1)
             if (($out.free_gb -ge ($out.estimate_gb + 5)) -or $AllowTight) {

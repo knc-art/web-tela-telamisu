@@ -72,14 +72,14 @@ Scale them to your hardware; the engine will happily spill to disk on a smaller 
 `small` is for a card with 10 GB of VRAM or less. Both of its budgets sit *under* what the card
 actually has, because a budget bigger than the GPU is how an out-of-memory death starts. Every
 profile names the same int8 convrot text encoder — the 4-bit one must NOT be used (see the
-garbage warning below) — and it is the profile the installer recommends the 11 GB four-bit video
-pair for: the sidecar checks the boot files before it launches and names the one that is missing
-instead of letting the engine die part-way through.
+garbage warning below) — and since v1.0.4 every profile boots the same int8 video pair, which the
+sidecar checks before it launches, naming a missing file instead of letting the engine
+die part-way through.
 
-The video checkpoint is loaded in whichever format that install chose, so the `--checkpoint`, the
-LoRA suffix (`:branch` on the four-bit files, `:fold` on the int8 ones) and `--quant dit=` all move
-together — the engine takes one `dit=` quantisation for a whole session and mixing the two formats in
-one command is how you get a checkpoint that loads and produces garbage.
+The video checkpoint comes in one format now, so the `--checkpoint`, the `:fold` LoRA
+suffix (`:branch` belonged to the retired four-bit files) and the `--quant dit=` all move
+together — the engine takes one `dit=` quantisation for a whole session, and mixing the two
+formats in one command is how you get a checkpoint that loads and produces garbage.
 
 Those two budget columns are not only for the long-running engine. A still and an upscale are separate
 `tela render` runs started while serve is stopped, and they carry the `--ram` of the profile in use
