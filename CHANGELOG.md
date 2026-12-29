@@ -597,11 +597,11 @@ into one transport for both.
 - `hub/build/`: the whole build and check toolchain moves into the repo — `_build102.js` +
   `_build102_extra.js` (page edits; the sync engine lives in `_cmp102_block.txt`) and
   `_sweep102.js`, the 1.0.2 suite: the new `_check102sync.js` and `_verify102page.js` plus the nine
-  legacy checkers, now run against the repo page instead of `C:\AI\tela` paths.
+  legacy checkers, now run against the repo page instead of `%TELA_HOME%` paths.
 
 ### Changed
 
-- The seven legacy checkers that hardcoded `C:/AI/tela` page paths or asserted pre-rename strings
+- The seven legacy checkers that hardcoded `%TELA_HOME%` page paths or asserted pre-rename strings
   (`_check52/53`, `_check53ui`, the two reviews, the two 52/53 verifiers) are retired to
   `hub/build/legacy/`. The nine that stayed are adapted to Telamisu reality: the PNG logo lockup
   instead of the typed wordmark, `v1.0.x` version strings, the descriptive folder-button title, the

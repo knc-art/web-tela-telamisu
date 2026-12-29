@@ -1,7 +1,7 @@
 /* _check15.js — verifies the nine approved Tela 1.5 hub changes on the live hub page.
    Run: node _check15.js [path-to-html]   (default: hub-1.5\tela-hub-1.5.html; exit 0 = all good) */
 const fs=require('fs'), vm=require('vm');
-const FILE=process.argv[2]||'C:/AI/tela/hub-1.5/tela-hub-1.5.html';
+const FILE=process.argv[2]||'%TELA_HOME%/hub-1.5/tela-hub-1.5.html';
 const html=fs.readFileSync(FILE,'utf8');
 const style=html.slice(html.indexOf('<style>')+7,html.indexOf('</style>'));
 const body=html.slice(html.indexOf('</style>'));

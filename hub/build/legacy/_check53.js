@@ -142,7 +142,7 @@ ck('fallback list covers the 3 live engines',
 ck('fallback list no longer offers the dropped models',
    !/\{id:'qwen21',/.test(js) && !/\{id:'zimage_turbo_bf16',/.test(js) && !/\{id:'flux2_klein_q4',/.test(js));
 ck('why flux left the fallback list is written in the builder',
-   /flux2_klein_q4 left the list[\s\S]{0,200}images come out wrong/.test(require('fs').readFileSync('C:/AI/tela/webui/_build52.js','utf8')));
+   /flux2_klein_q4 left the list[\s\S]{0,200}images come out wrong/.test(require('fs').readFileSync('%TELA_HOME%/webui/_build52.js','utf8')));
 ck('jsonImageBody sends the picked model', /model:m\.id/.test(js));
 ck('cfg omitted for models that do not accept it', /if\(!m\.params\.cfg\) delete b\.cfg/.test(js));
 ck('upscaler gated to the tela backend', /m\.params\.upscale && UPOPTS\.includes/.test(js));
@@ -196,7 +196,7 @@ ck('body never sends sampler a comfy graph pins', /if\(!m\.params\.sampler\) del
 
 /* ---------- 9 · the z-image + flux-2 graphs are real files with live tokens ---------- */
 group_('9  z-image / flux-2 workflow graphs on disk, token-complete, hub-wired');
-const HUBDIR='C:/AI/tela/hub-1.53/';
+const HUBDIR='%TELA_HOME%/hub-1.53/';
 const graphs=[
   ['zimage-t2i-workflow.json',      ['UNETLoader','{{UNET}}','ModelSamplingAuraFlow','{{SHIFT}}','{{SCHEDULER}}','{{STEPS}}','BasicGuider','"conditioning"','CLIPLoader','lumina2','VAELoader','CLIPTextEncode','{{PROMPT}}','EmptyLatentImage','{{WIDTH}}','{{HEIGHT}}','KSamplerSelect','{{SAMPLER}}','RandomNoise','SamplerCustomAdvanced','VAEDecode','SaveImage','{{FILENAME_PREFIX}}']],
   ['flux2-klein-t2i-workflow.json', ['UnetLoaderGGUF','{{UNET}}','CLIPLoader','flux2','VAELoader','CLIPTextEncode','{{PROMPT}}','FluxGuidance','{{CFG}}','BasicGuider','"conditioning"','EmptyFlux2LatentImage','Flux2Scheduler','{{STEPS}}','{{WIDTH}}','{{HEIGHT}}','KSamplerSelect','RandomNoise','SamplerCustomAdvanced','VAEDecode','SaveImage','{{FILENAME_PREFIX}}']]

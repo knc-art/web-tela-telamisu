@@ -1,4 +1,4 @@
-/* Builds C:\AI\tela\hub-1.53\tela-hub-1.53.html from the shipped 1.52 page.
+/* Builds %TELA_HOME%\hub-1.53\tela-hub-1.53.html from the shipped 1.52 page.
 
    1.53 is an interface revision, the user's five-item list:
      0 the PNG logo lockup in the header (the T tile and the typed wordmark go away,

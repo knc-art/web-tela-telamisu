@@ -611,14 +611,14 @@ body.studio .up-only.flex{display:none!important}
       <div class="card up-only">
         <h3>Upscaler weights <span class="grow"></span><button class="ghost sm" id="upScanBtn">Rescan</button></h3>
         <div class="enwrap" id="upEngines"></div>
-        <div class="engnote" id="upEngNote">sidecar offline — start tela-hub.bat to read <code>C:\AI\tela\models</code></div>
+        <div class="engnote" id="upEngNote">sidecar offline — start tela-hub.bat to read <code>%TELA_HOME%\models</code></div>
       </div>
 
       <div class="card up-only">
         <h3>How this pass runs</h3>
-        <div class="uptip"><b>1</b><span>The input is read where it sits (<code>C:\AI\tela\uploads</code> for dropped files, any path for picked ones). Anything that is not <code>.mp4</code>/<code>.png</code> is normalised to one of those by ffmpeg first.</span></div>
+        <div class="uptip"><b>1</b><span>The input is read where it sits (<code>%TELA_HOME%\uploads</code> for dropped files, any path for picked ones). Anything that is not <code>.mp4</code>/<code>.png</code> is normalised to one of those by ffmpeg first.</span></div>
         <div class="uptip"><b>2</b><span><code>serve</code> is stopped so the upscaler DiT + VAE get the whole card, then <code>tela render -i … --upscaler …</code> runs as one CLI pass.</span></div>
-        <div class="uptip"><b>3</b><span>The result lands in <code>C:\AI\tela\output</code> (so History/Compare see it) and <code>serve</code> restarts with the profile you picked in the header.</span></div>
+        <div class="uptip"><b>3</b><span>The result lands in <code>%TELA_HOME%\output</code> (so History/Compare see it) and <code>serve</code> restarts with the profile you picked in the header.</span></div>
         <div class="uptip"><b>4</b><span>Video keeps its frame rate and audio track; the model never re-times or re-packs the clip.</span></div>
       </div>
 
@@ -628,8 +628,8 @@ body.studio .up-only.flex{display:none!important}
           <div><span class="k">engine</span><span class="v">http://127.0.0.1:8765</span></div>
           <div><span class="k">sidecar</span><span class="v">http://127.0.0.1:8796</span></div>
           <div><span class="k">hub build</span><span class="v">Telamisu 1.53 · PNG logo · info strip and CLI fold removed</span></div>
-          <div><span class="k">models dir</span><span class="v" id="kvModels">C:\AI\tela\models</span></div>
-          <div><span class="k">uploads</span><span class="v" id="kvUploads">C:\AI\tela\uploads</span></div>
+          <div><span class="k">models dir</span><span class="v" id="kvModels">%TELA_HOME%\models</span></div>
+          <div><span class="k">uploads</span><span class="v" id="kvUploads">%TELA_HOME%\uploads</span></div>
           <div><span class="k">cache dir</span><span class="v" id="kvCache">— (from /doctor)</span></div>
           <div><span class="k">spill dir</span><span class="v" id="kvSpill">— (from /doctor)</span></div>
         </div>
@@ -705,11 +705,11 @@ body.studio .up-only.flex{display:none!important}
           <h4>Input <span class="grow"></span><span class="cc" id="upSrcKind">no file chosen</span></h4>
           <div class="drop" id="upDrop">
             <div class="dropt">Drop a video or image here</div>
-            <div class="note">mp4 mov mkv webm avi m4v wmv flv ts · png jpg jpeg webp bmp tif tiff — dropped files are copied to <code>C:\AI\tela\uploads</code></div>
+            <div class="note">mp4 mov mkv webm avi m4v wmv flv ts · png jpg jpeg webp bmp tif tiff — dropped files are copied to <code>%TELA_HOME%\uploads</code></div>
             <div class="dropbtns">
               <button class="ghost sm" id="upPickBtn" title="Native Windows file dialog — nothing is copied, the file is read where it lives">Pick from disk…</button>
               <button class="ghost sm" id="upFileBtn">Choose file to upload…</button>
-              <button class="ghost sm" id="upNewestBtn" title="Use the newest video or image already in C:\AI\tela\output">Use newest render</button>
+              <button class="ghost sm" id="upNewestBtn" title="Use the newest video or image already in %TELA_HOME%\output">Use newest render</button>
             </div>
           </div>
           <input type="file" id="upFile" hidden>
@@ -820,7 +820,7 @@ body.studio .up-only.flex{display:none!important}
       <div class="mon-sec">
         <div class="histh">History <span><button class="ghost sm" id="cmpBtn">Compare 0</button></span>
           <span class="grow"></span>
-          <span class="outrail"><span id="outCount">—</span> <button class="ghost sm" id="revealBtn">Reveal current output in Explorer</button> <button class="ghost sm" id="folderBtn" title="C:\AI\tela\output">Open output folder</button></span>
+          <span class="outrail"><span id="outCount">—</span> <button class="ghost sm" id="revealBtn">Reveal current output in Explorer</button> <button class="ghost sm" id="folderBtn" title="%TELA_HOME%\output">Open output folder</button></span>
         </div>
         <div class="cmp" id="cmp"></div>
         <div class="hist" id="hist"></div>
@@ -1018,7 +1018,7 @@ const CTRLS = {
     {k:'mp',      t:'range', label:'Megapixels', min:0.1, max:3, step:0.02, flag:'--size  (body key: size)', via:'http'},
     {k:'upscale', t:'select',label:'Upscale ×2', opts:['off','relayvsr','seedvr2'], flag:'--upscaler <ckpt> (stills chain it in · videos get a follow-up CLI pass)', via:'cli', when:s=>imgAccepts('upscale')},
     {k:'frames',  t:'number',label:'Frames', min:1, max:1024, flag:'--frames  (body key: frames)', via:'http', when:s=>s.mode!=='h3image'},
-    {k:'name',    t:'text',  label:'Output name', flag:'blank = automatic default (placeholder) · C:\\AI\\tela\\output', via:'cli', ph:()=>defaultBase()+outExt()}
+    {k:'name',    t:'text',  label:'Output name', flag:'blank = automatic default (placeholder) · %TELA_HOME%\\output', via:'cli', ph:()=>defaultBase()+outExt()}
   ],
   samp:[
     {k:'sampler', t:'select',label:'Sampler', opts:['','lcm','res_multistep'], flag:'--sampler', via:'cli', when:s=>imgAccepts('sampler')},
@@ -1152,7 +1152,7 @@ function logRaw(text){ const p=$('#log'); const ts=new Date().toLocaleTimeString
   if(p.children.length>400) p.removeChild(p.firstChild); p.scrollTop=p.scrollHeight; }
 function logSidecar(){ if(!LOGWARNED){ LOGWARNED=true; logLine('<span class="bad">hub</span>    sidecar :8796 is not answering · start tela-hub.bat'); } const b=$('#logSrc'); if(b) b.textContent='no log source'; renderBanner(); }
 function simBadge(t){ $('#logSrc').textContent=t; }
-function modelsDir(){ return (DOCTOR&&DOCTOR.models&&DOCTOR.models.dir)||'C:\\AI\\tela\\models'; }
+function modelsDir(){ return (DOCTOR&&DOCTOR.models&&DOCTOR.models.dir)||'%TELA_HOME%\\models'; }
 
 /* ---- model resolution (mode → checkpoint from /v1/models) ---- */
 function ckptFor(k){
@@ -1228,7 +1228,7 @@ function renderMeters(){
   } else g+=mk('stack','Stack on disk','—','needs /v1/models'+(DOCTOR?'':' + /doctor'),0,'');
   const cache=DOCTOR&&DOCTOR.cache;
   const freeDisk=(cache&&cache.free_bytes!=null)?cache.free_bytes:((D&&D.disk_free_bytes!=null)?D.disk_free_bytes:null);
-  const sdir=(DOCTOR&&DOCTOR.spill&&DOCTOR.spill.dir)||(D&&D.spill_dir)||'C:\\AI\\tela\\spill';
+  const sdir=(DOCTOR&&DOCTOR.spill&&DOCTOR.spill.dir)||(D&&D.spill_dir)||'%TELA_HOME%\\spill';
   if(freeDisk!=null){
     g+=mk('spill','Spill / disk', fmtBytes(freeDisk)+' free',
       (D&&D.spill_bytes!=null?('spill '+fmtBytes(D.spill_bytes)):'spill —')+' · '+sdir,
@@ -1296,7 +1296,7 @@ function renderInventory(){
   if(DOCTOR.media&&DOCTOR.media.ffmpeg) html+=`<div class="invrow"><span class="nm">ffmpeg ${(DOCTOR.media.version||'')}</span><span class="st ok">on PATH</span></div>`;
   if(!any) html+='<div class="note">/doctor answered but lists no weights.</div>';
   host.innerHTML=html;
-  $('#kvModels').textContent=(DOCTOR.models&&DOCTOR.models.dir)||'C:\\AI\\tela\\models';
+  $('#kvModels').textContent=(DOCTOR.models&&DOCTOR.models.dir)||'%TELA_HOME%\\models';
   $('#kvCache').textContent=(DOCTOR.cache&&DOCTOR.cache.dir)||'—';
   $('#kvSpill').textContent=(DOCTOR.spill&&DOCTOR.spill.dir)||'—';
 }
@@ -1428,7 +1428,7 @@ function updateSizeReadout(){
   $('#sizeBig').textContent=W+'×'+H;
   $('#sizeRead').innerHTML = MODES[S.mode].out.includes('frames')
     ? `${(W*H/1e6).toFixed(2)} mp actual · ${S.frames} frames = ${(S.frames/fps).toFixed(2)} s @ ${fps} fps · W and H must be multiples of 32; the engine may change the frame count (asked 17, rendered 22)`
-    : `${(W*H/1e6).toFixed(2)} mp actual · single still (frames:1) → sidecar <code>POST /image/render</code> → PNG in C:\\AI\\tela\\output · both sides clamped to 256–2048 for the image CLI`;
+    : `${(W*H/1e6).toFixed(2)} mp actual · single still (frames:1) → sidecar <code>POST /image/render</code> → PNG in %TELA_HOME%\\output · both sides clamped to 256–2048 for the image CLI`;
   if(S.upscale!=='off') $('#sizeRead').innerHTML += ' · <b>upscale ×2</b> ('+S.upscale+') → final '+(2*W)+'×'+(2*H);
 }
 
@@ -1571,7 +1571,7 @@ function cliTokens(){
   if(S.crf!==16) out.push('--crf',String(S.crf));
   if(S.pix!=='yuv420p') out.push('--pix-fmt',S.pix);
   if(S.preview!=='auto') out.push('--preview',S.preview);
-  out.push('-o', 'C:\\AI\\tela\\output\\'+outBase()+outExt());
+  out.push('-o', '%TELA_HOME%\\output\\'+outBase()+outExt());
   return out;
 }
 function renderCli(){
@@ -1626,7 +1626,7 @@ async function refreshOutputs(silent){
   const d=await jget(HUB+'/outputs');
   if(d&&Array.isArray(d.files)) OUTPUTS=d.files; else if(!silent) logSidecar();
   const oc=$('#outCount');
-  if(oc) oc.textContent=OUTPUTS.length+(OUTPUTS.length===1?' file · ':' files · ')+((d&&d.dir)?d.dir:'C:\\AI\\tela\\output');
+  if(oc) oc.textContent=OUTPUTS.length+(OUTPUTS.length===1?' file · ':' files · ')+((d&&d.dir)?d.dir:'%TELA_HOME%\\output');
   renderHist(); renderCompare();
 }
 async function refreshJobs(){
@@ -2043,7 +2043,7 @@ async function finishJob(j){
   logLine('<b>done</b>  job '+escapeHtml(jobId)+' · '+el+' s · engine copy in <code>%TEMP%\\tela_serve_*\\'+escapeHtml(jobId)+ext+'</code> (TTL ~1 h) — saving as <b>'+escapeHtml(saveName)+ext+'</b>…');
   S.jobId=null; S.curOut=null; setBusyUI(); renderEstimate(); saveState();
   const ing=await jget(HUB+'/outputs/ingest?job='+encodeURIComponent(jobId)+'&name='+encodeURIComponent(saveName));
-  if(ing&&ing.ok) logLine('save     <b>'+escapeHtml(ing.name)+'</b> → C:\\AI\\tela\\output · '+((+ing.bytes||0)/1048576).toFixed(1)+' MB'+(ing.already?' (already there)':'')+' — now survives the engine TTL');
+  if(ing&&ing.ok) logLine('save     <b>'+escapeHtml(ing.name)+'</b> → %TELA_HOME%\\output · '+((+ing.bytes||0)/1048576).toFixed(1)+' MB'+(ing.already?' (already there)':'')+' — now survives the engine TTL');
   else logLine('<span class="bad">save</span>  sidecar could not save the file ('+escapeHtml((ing&&ing.error)||'sidecar not answering /outputs/ingest')+') — the engine copy plays for now but disappears ~1 h after the render');
   await refreshOutputs(true);
   // Play THIS job's file — the disk copy the ingest just made (it outlives the engine: GET
@@ -2066,7 +2066,7 @@ function failJob(j){
   const err=(j&&j.error)?j.error:j;
   const msg=escapeHtml(typeof err==='string'?err:JSON.stringify(err));
   logLine('<span class="bad">fail</span>  job failed · '+msg);
-  logLine('<span class="bad">fail</span>  nothing was written to C:\\AI\\tela\\output — only completed jobs land there. The engine log above carries the reason (codecs "degraded to disk", weight_spill, cudaGetLastError): another process holding the GPU or a host-RAM budget that is too small for the 46 GB H3 stack.');
+  logLine('<span class="bad">fail</span>  nothing was written to %TELA_HOME%\\output — only completed jobs land there. The engine log above carries the reason (codecs "degraded to disk", weight_spill, cudaGetLastError): another process holding the GPU or a host-RAM budget that is too small for the 46 GB H3 stack.');
   $('#pvBadge').textContent='job failed — no file to play';
   saveState();
   settleJob(false);
@@ -2103,7 +2103,7 @@ async function stopRender(){
     if(st==='gone'||/cancel/i.test(st)||(del&&del.ok===true)){
       stopJobPoll(); S.busy=false; S.jobId=null; setBusyUI(); renderEstimate();
       $('#progL').textContent='stopped'; $('#barFill').style.width='0';
-      logLine('<b>stop</b>  video job '+escapeHtml(id)+' cancelled (DELETE /v1/videos/'+escapeHtml(id)+' · engine now reports "'+escapeHtml(st||'cancelled')+'") · nothing was written to C:\\AI\\tela\\output');
+      logLine('<b>stop</b>  video job '+escapeHtml(id)+' cancelled (DELETE /v1/videos/'+escapeHtml(id)+' · engine now reports "'+escapeHtml(st||'cancelled')+'") · nothing was written to %TELA_HOME%\\output');
       settleJob(false); saveState(); return;
     }
     if(stopArmTs && Date.now()-stopArmTs<20000){
@@ -2187,7 +2187,7 @@ async function finishImage(s){
   stopImgPoll();
   S.busy=false; S.imgBusy=false; setBusyUI();
   $('#barFill').style.width='100%'; $('#progL').textContent='complete';
-  logLine('<b>done</b>  still <b>'+escapeHtml(String(s.name))+'</b> · '+Math.round((+s.elapsed_s)||0)+' s · '+(((+s.bytes)||0)/1048576).toFixed(2)+' MB → C:\\AI\\tela\\output (PNG — the sidecar wrote it there)'+(S._imgUp&&S._imgUp!=='off'?(' · chained --upscaler '+escapeHtml(S._imgUp)+', PNG at final ×2 size'):'')+(s.engine_up?'':' · engine restart in progress'));
+  logLine('<b>done</b>  still <b>'+escapeHtml(String(s.name))+'</b> · '+Math.round((+s.elapsed_s)||0)+' s · '+(((+s.bytes)||0)/1048576).toFixed(2)+' MB → %TELA_HOME%\\output (PNG — the sidecar wrote it there)'+(S._imgUp&&S._imgUp!=='off'?(' · chained --upscaler '+escapeHtml(S._imgUp)+', PNG at final ×2 size'):'')+(s.engine_up?'':' · engine restart in progress'));
   await refreshStatus(); await refreshModels();
   await refreshOutputs(true);
   const H0=HIST();
@@ -2203,7 +2203,7 @@ function failImage(s){
   S.busy=false; S.imgBusy=false; setBusyUI();
   $('#barFill').style.width='0'; $('#progL').textContent='failed';
   logLine('<span class="bad">fail</span>  image render failed · '+escapeHtml(String(s.error||'sidecar reported failed'))+(s.exit!=null?(' · exit '+escapeHtml(String(s.exit))):''));
-  logLine('<span class="bad">fail</span>  full CLI log: C:\\AI\\tela\\logs\\img-render-stderr.log — "no image checkpoint" means the image .safetensors is missing from the models folder');
+  logLine('<span class="bad">fail</span>  full CLI log: %TELA_HOME%\\logs\\img-render-stderr.log — "no image checkpoint" means the image .safetensors is missing from the models folder');
   $('#pvBadge').textContent='image render failed';
   saveState();
   settleJob(false);
@@ -2244,7 +2244,7 @@ async function finishUpscale(s){
   stopUpPoll();
   S.busy=false; S.imgBusy=false; setBusyUI();
   $('#barFill').style.width='100%'; $('#progL').textContent='complete (upscaled ×2)';
-  logLine('<b>upsc</b>  <b>'+escapeHtml(String(s.name))+'</b> · '+Math.round((+s.elapsed_s)||0)+' s · '+(((+s.bytes)||0)/1048576).toFixed(2)+' MB → C:\\AI\\tela\\output · the ×1 pre-upscale copy stays in History'+(s.engine_up?'':' · engine restart in progress'));
+  logLine('<b>upsc</b>  <b>'+escapeHtml(String(s.name))+'</b> · '+Math.round((+s.elapsed_s)||0)+' s · '+(((+s.bytes)||0)/1048576).toFixed(2)+' MB → %TELA_HOME%\\output · the ×1 pre-upscale copy stays in History'+(s.engine_up?'':' · engine restart in progress'));
   await refreshStatus(); await refreshOutputs(true);
   const H0=HIST();
   const mine=H0.find(x=>x.src==='disk'&&String(x.name)===String(s.name));
@@ -2259,7 +2259,7 @@ function failUpscale(s){
   S.busy=false; S.imgBusy=false; setBusyUI();
   $('#barFill').style.width='0'; $('#progL').textContent='upscale failed';
   logLine('<span class="bad">upsc</span>  upscale pass failed · '+escapeHtml(String(s.error||'sidecar reported failed'))+(s.exit!=null?(' · exit '+escapeHtml(String(s.exit))):''));
-  logLine('<span class="bad">upsc</span>  full CLI log: C:\\AI\\tela\\logs\\img-render-stderr.log — the ×1 pre-upscale file stays in C:\\AI\\tela\\output');
+  logLine('<span class="bad">upsc</span>  full CLI log: %TELA_HOME%\\logs\\img-render-stderr.log — the ×1 pre-upscale file stays in %TELA_HOME%\\output');
   $('#pvBadge').textContent='upscale failed';
   saveState();
   settleJob(false);
@@ -2420,7 +2420,7 @@ function openJson(){
   if(rKey) shown[rKey]='<data-URI of '+S.refs[0].name+' · '+refKb+' kB · abbreviated here for readability>';
   showModal('POST body — exactly what this page sends',
     img
-      ? ('<code>POST '+HUB+'/image/render</code> · <code>Content-Type: application/json</code> — H3-Image does not use the engine: the sidecar validates this body, stops serve, writes <code>prompt</code> to a temp file and runs <code>tela render --frames 1</code> with <code>--size --steps --cfg --seed --sampler --image-vae auto --quant dit=int8</code> (an attached photo is written to a temp file and passed as <code>--ref</code>). The PNG lands directly in <code>C:\\AI\\tela\\output</code>, then serve restarts. Progress comes from <code>GET /image/status</code>.')
+      ? ('<code>POST '+HUB+'/image/render</code> · <code>Content-Type: application/json</code> — H3-Image does not use the engine: the sidecar validates this body, stops serve, writes <code>prompt</code> to a temp file and runs <code>tela render --frames 1</code> with <code>--size --steps --cfg --seed --sampler --image-vae auto --quant dit=int8</code> (an attached photo is written to a temp file and passed as <code>--ref</code>). The PNG lands directly in <code>%TELA_HOME%\\output</code>, then serve restarts. Progress comes from <code>GET /image/status</code>.')
       : ('<code>POST '+ENGINE+'/v1/videos</code> · <code>Content-Type: application/json</code>. Only keys with a value are sent; everything else the page shows is CLI-only. This is the body the Generate button posts, with the image data URI (<code>first_frame</code> on FL2VA, <code>input_reference</code> on Ref2VA) shortened for display only.'),
     '<tr><td><code style="white-space:pre-wrap;font:12px var(--mono);color:var(--tx)">'+escapeHtml(JSON.stringify(shown,null,2))+'</code></td></tr>');
 }
@@ -2649,7 +2649,7 @@ async function startEngine(){
    the Output-spec Upscale dropdown (chained --upscaler, /upscale/run)
    is untouched; this tab only drives the 1.1 sidecar routes:
      GET  /upscale/engines        catalogue + which weights are on disk
-     POST /upscale/upload         dropped / chosen file → C:\AI\tela\uploads
+     POST /upscale/upload         dropped / chosen file → %TELA_HOME%\uploads
      GET  /upscale/probe          ffprobe read-back (name= or path=)
      GET  /upscale/pick           native open dialog in its own process
      GET  /upscale/pick/result    poll for the dialog's answer
@@ -2659,7 +2659,7 @@ async function startEngine(){
      GET  /upscale/studio/status  state, elapsed, output bytes, stderr tail
      POST /upscale/studio/cancel  kill the cmd/ffmpeg/tela process tree
    ============================================================ */
-let UP_ENG=[], UP_EXT={video:[],image:[]}, UP_CAP=4294967296, UP_DIR={upload:'C:\\AI\\tela\\uploads',output:'C:\\AI\\tela\\output'};
+let UP_ENG=[], UP_EXT={video:[],image:[]}, UP_CAP=4294967296, UP_DIR={upload:'%TELA_HOME%\\uploads',output:'%TELA_HOME%\\output'};
 let upsTimer=null, upPickTimer=null, upsSeen=new Set(), upsFails=0;
 const UP_VRAM=['','auto','1gb','2gb','3gb','4gb','6gb','8gb','12gb','16gb','20gb','24gb','28gb'];
 const UP_KNOBINFO={
@@ -2728,7 +2728,7 @@ function upCliStr(){
   const src=S.upSrc?('"'+S.upSrc.path+'"'):'"<input>"';
   const out='"'+UP_DIR.output+'\\'+(S.upSet.name||upAutoName())+'"';
   const tail=upTailStr();
-  return 'tela render -i '+src+' --upscaler '+upSpecStr()+' --models "C:\\AI\\tela\\models" --ram-budget 64gb --spill-dir "C:\\AI\\tela\\spill" --preview off'+
+  return 'tela render -i '+src+' --upscaler '+upSpecStr()+' --models "%TELA_HOME%\\models" --ram-budget 64gb --spill-dir "%TELA_HOME%\\spill" --preview off'+
          (tail?(' '+tail):'')+' -o '+out;
 }
 function upNeedFfmpeg(){
@@ -2758,7 +2758,7 @@ async function upLoadEngines(silent){
 }
 function upEngines(){
   const host=$('#upEngines'); if(!host) return;
-  if(!UP_ENG.length){ host.innerHTML=''; const n=$('#upEngNote'); if(n) n.innerHTML='sidecar offline — start tela-hub.bat to read <code>C:\\AI\\tela\\models</code>'; return; }
+  if(!UP_ENG.length){ host.innerHTML=''; const n=$('#upEngNote'); if(n) n.innerHTML='sidecar offline — start tela-hub.bat to read <code>%TELA_HOME%\\models</code>'; return; }
   host.innerHTML=UP_ENG.map(e=>{
     const on=String(e.id)===String(S.upSet.engine);
     return `<div class="encard ${on?'on':''} ${e.ready?'':'off'}">
@@ -2769,7 +2769,7 @@ function upEngines(){
   }).join('');
   const n=$('#upEngNote'); const ready=UP_ENG.filter(e=>e.ready);
   const vv=$('#upEngVer'); if(vv) vv.textContent=ready.length+'/'+UP_ENG.length+' installed';
-  if(n) n.innerHTML='<b>'+ready.length+' of '+UP_ENG.length+' installed.</b> '+(ready.length?'A pass stops <code>serve</code> first so the upscaler gets the whole card (about 3–8 GB for these checkpoints).':'Install the missing <code>.safetensors</code> under <code>C:\\AI\\tela\\models\\diffusion_models</code> and <code>models\\vae</code>, then Rescan.');
+  if(n) n.innerHTML='<b>'+ready.length+' of '+UP_ENG.length+' installed.</b> '+(ready.length?'A pass stops <code>serve</code> first so the upscaler gets the whole card (about 3–8 GB for these checkpoints).':'Install the missing <code>.safetensors</code> under <code>%TELA_HOME%\\models\\diffusion_models</code> and <code>models\\vae</code>, then Rescan.');
 }
 /* ---- the studio's own field panels (S.upSet, not S) ---- */
 function upFields(){
@@ -2965,7 +2965,7 @@ function upPick(){
 }
 function upNewest(){
   const list=HIST().filter(x=>x.src==='disk'&&/\.(mp4|mov|mkv|webm|avi|m4v|wmv|flv|ts|mts|png|jpg|jpeg|webp|bmp|tif|tiff|gif)$/i.test(String(x.name)));
-  if(!list.length){ logLine('<span class="bad">upscl</span>  nothing in C:\\AI\\tela\\output to upscale yet'); return; }
+  if(!list.length){ logLine('<span class="bad">upscl</span>  nothing in %TELA_HOME%\\output to upscale yet'); return; }
   const it=list[0];
   logLine('upscl    newest render picked: '+escapeHtml(it.name));
   upProbeName(it.name);
@@ -3002,7 +3002,7 @@ function upRun(){
 function upStopPoll(){ if(upsTimer){ clearInterval(upsTimer); upsTimer=null; } }
 async function upPoll(){
   const s=await jget(HUB+'/upscale/studio/status');
-  if(!s||s.ok!==true){ upsFails++; if(upsFails>10){ upStopPoll(); S.upBusy=false; upBtns(); logLine('<span class="bad">upscl</span>  lost the sidecar while the pass ran — check C:\\AI\\tela\\logs\\upscale-studio-stderr.log'); } return; }
+  if(!s||s.ok!==true){ upsFails++; if(upsFails>10){ upStopPoll(); S.upBusy=false; upBtns(); logLine('<span class="bad">upscl</span>  lost the sidecar while the pass ran — check %TELA_HOME%\\logs\\upscale-studio-stderr.log'); } return; }
   upsFails=0;
   if(s.state==='idle'){ upStopPoll(); S.upBusy=false; upBtns(); return; }
   const el=(s.elapsed_s!=null)?Math.round(+s.elapsed_s):null;
@@ -3041,7 +3041,7 @@ async function upFailed(s){
   upStopPoll(); S.upBusy=false;
   $('#upBarFill').style.width='0'; $('#upProgL').textContent='pass failed';
   logLine('<span class="bad">upscl</span>  '+escapeHtml(String(s.error||'the pass reported failed'))+(s.exit!=null?(' · exit '+escapeHtml(String(s.exit))):''));
-  logLine('<span class="bad">upscl</span>  full CLI log: C:\\AI\\tela\\logs\\upscale-studio-stderr.log');
+  logLine('<span class="bad">upscl</span>  full CLI log: %TELA_HOME%\\logs\\upscale-studio-stderr.log');
   const hint=(s&&Array.isArray(s.tail))?s.tail.map(String).join('\n'):'';
   if(/out of memory/i.test(hint)) logLine('<span class="warn">upscl</span>  the card was too full for this pass · lower the VRAM knob (ENCODE) to 4gb/6gb, use a smaller source, or close GPU-heavy desktop apps');
   await refreshStatus();

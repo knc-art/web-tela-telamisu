@@ -69,7 +69,7 @@ const CTRLS = {
     {k:'frames',  t:'number',label:'Frames', min:1, max:1024, flag:'--frames  (body key: frames)', via:'http', when:s=>s.mode!=='h3image'},
     {k:'crf',     t:'number',label:'CRF', min:0, max:51, flag:'--crf', via:'cli'},
     {k:'pix',     t:'select',label:'Pixel format', opts:['yuv420p','yuv420p10le'], flag:'--pix-fmt', via:'cli'},
-    {k:'name',    t:'text',  label:'Output name', flag:'--name  (output lands in C:\\AI\\tela\\output)', via:'cli'}
+    {k:'name',    t:'text',  label:'Output name', flag:'--name  (output lands in %TELA_HOME%\\output)', via:'cli'}
   ],
   samp:[
     {k:'sampler', t:'select',label:'Sampler', opts:['','lcm','res_multistep'], flag:'--sampler', via:'cli'},
@@ -177,7 +177,7 @@ function logRaw(text){ const p=$('#log'); const ts=new Date().toLocaleTimeString
   if(p.children.length>400) p.removeChild(p.firstChild); p.scrollTop=p.scrollHeight; }
 function logSidecar(){ if(!LOGWARNED){ LOGWARNED=true; logLine('<span class="bad">hub</span>    sidecar offline Â· start tela-hub.bat'); } $('#logSrc').textContent='sidecar offline'; }
 function simBadge(t){ $('#logSrc').textContent=t; }
-function modelsDir(){ return (DOCTOR&&DOCTOR.models&&DOCTOR.models.dir)||'C:\\AI\\tela\\models'; }
+function modelsDir(){ return (DOCTOR&&DOCTOR.models&&DOCTOR.models.dir)||'%TELA_HOME%\\models'; }
 
 /* ---- model resolution (mode â†’ checkpoint from /v1/models) ---- */
 function ckptFor(k){
@@ -247,7 +247,7 @@ function renderMeters(){
   } else g+=mk('stack','Stack on disk','â€”','needs /v1/models'+(DOCTOR?'':' + /doctor'),0,'');
   const cache=DOCTOR&&DOCTOR.cache;
   const freeDisk=(cache&&cache.free_bytes!=null)?cache.free_bytes:((D&&D.disk_free_bytes!=null)?D.disk_free_bytes:null);
-  const sdir=(DOCTOR&&DOCTOR.spill&&DOCTOR.spill.dir)||(D&&D.spill_dir)||'C:\\AI\\tela\\spill';
+  const sdir=(DOCTOR&&DOCTOR.spill&&DOCTOR.spill.dir)||(D&&D.spill_dir)||'%TELA_HOME%\\spill';
   if(freeDisk!=null){
     g+=mk('spill','Spill / disk', fmtBytes(freeDisk)+' free',
       (D&&D.spill_bytes!=null?('spill '+fmtBytes(D.spill_bytes)):'spill â€”')+' Â· '+sdir,
@@ -303,7 +303,7 @@ function renderInventory(){
   if(DOCTOR.media&&DOCTOR.media.ffmpeg) html+=`<div class="invrow"><span class="nm">ffmpeg ${(DOCTOR.media.version||'')}</span><span class="st ok">on PATH</span></div>`;
   if(!any) html+='<div class="note">/doctor answered but lists no weights.</div>';
   host.innerHTML=html;
-  $('#kvModels').textContent=(DOCTOR.models&&DOCTOR.models.dir)||'C:\\AI\\tela\\models';
+  $('#kvModels').textContent=(DOCTOR.models&&DOCTOR.models.dir)||'%TELA_HOME%\\models';
   $('#kvCache').textContent=(DOCTOR.cache&&DOCTOR.cache.dir)||'â€”';
   $('#kvSpill').textContent=(DOCTOR.spill&&DOCTOR.spill.dir)||'â€”';
 }
@@ -534,7 +534,7 @@ function cliTokens(){
   if(S.pix!=='yuv420p') out.push('--pix-fmt',S.pix);
   if(S.preview!=='auto') out.push('--preview',S.preview);
   out.push('--name',S.name);
-  out.push('-o', 'C:\\AI\\tela\\output\\'+S.name.replace('{mode}',S.mode).replace('{seed}',String(S.seed)));
+  out.push('-o', '%TELA_HOME%\\output\\'+S.name.replace('{mode}',S.mode).replace('{seed}',String(S.seed)));
   return out;
 }
 function renderCli(){

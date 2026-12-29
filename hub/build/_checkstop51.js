@@ -1,6 +1,6 @@
 // v1.51 "Stop render" — structural checks on the rebuilt page
 const fs=require('fs');
-const P=process.argv[2]||'C:/AI/tela/hub-1.51/tela-hub-1.51.html';
+const P=process.argv[2]||'%TELA_HOME%/hub-1.51/tela-hub-1.51.html';
 const t=fs.readFileSync(P,'utf8');
 const body=t.slice(t.indexOf('<body')), js=t.slice(t.indexOf('<script'));
 let fails=0;

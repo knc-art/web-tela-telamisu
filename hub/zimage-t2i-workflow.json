@@ -1,5 +1,5 @@
 {
-  "_comment": "ComfyUI API-format (prompt-server) workflow for Z-Image Turbo, text-to-image. Written for C:\\AI\\ComfyUI_windows_portable core (the tree the tela hub launches, torch cu130, RTX 5090). Weight files are resolved from the mounted model roots listed in extra_model_paths.yaml, so they carry NO subfolder prefix here.",
+  "_comment": "ComfyUI API-format (prompt-server) workflow for Z-Image Turbo, text-to-image. Written for C:\\ComfyUI_windows_portable core (the tree the tela hub launches, torch cu130, RTX 5090). Weight files are resolved from the mounted model roots listed in extra_model_paths.yaml, so they carry NO subfolder prefix here.",
 
   "_comment2": "Z-Image is a lumina2-family distilled model: the text encoder is Qwen3-4B loaded with clip type 'lumina2', the CFG is baked into the checkpoint (BasicGuider, no negative branch), and the shift is applied on the model with ModelSamplingAuraFlow (3.0 for turbo). Steps are a real integer here - BasicScheduler counts them, there is no sigma ladder. The hub fills {{PROMPT}} {{FILENAME_PREFIX}} {{SCHEDULER}} {{SAMPLER}} (quoted) and {{WIDTH}} {{HEIGHT}} {{SEED}} {{STEPS}} {{SHIFT}} (numeric, quoted in this file on purpose so the JSON stays valid).",
 

@@ -1,5 +1,5 @@
 {
-  "_comment": "VERIFIED WORKING ComfyUI API-format (prompt-server) workflow for Qwen Image 2.1 Turbo, text-to-image, 1024x1024. Tested on C:\\AI\\ComfyUI_windows_portable core v0.47.0+ (2026-12-08), torch 2.10.0+cu130, RTX 5090. Models mounted read-only from G:\\ via extra_model_paths.yaml. Replace only the {{PLACEHOLDER}} values below.",
+  "_comment": "VERIFIED WORKING ComfyUI API-format (prompt-server) workflow for Qwen Image 2.1 Turbo, text-to-image, 1024x1024. Tested on C:\\ComfyUI_windows_portable core v0.47.0+ (2026-12-08), torch 2.10.0+cu130, RTX 5090. Models mounted read-only from G:\\ via extra_model_paths.yaml. Replace only the {{PLACEHOLDER}} values below.",
 
   "_comment2": "IMPORTANT for the hub: this file IS valid JSON. All placeholders are quoted strings; when patching, cast {{WIDTH}} {{HEIGHT}} to int, {{CFG}} to float, and {{SEED}} to int before POSTing, otherwise ComfyUI may reject the widget values. Validated end-to-end with: prompt='A red apple on a white marble table, soft studio light, photorealistic', negative='', width=1024, height=1024, cfg=1.0, sampler='euler', seed=900002. Steps are controlled by the number of ManualSigmas entries (8 sigma values below the leading 1.0 => 8 steps); use the 4-step turbo string '1.0, 0.8, 0.6, 0.4, 0' for faster runs.",
 

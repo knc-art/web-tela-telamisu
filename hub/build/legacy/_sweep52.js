@@ -4,7 +4,7 @@
 const { execFileSync } = require('child_process');
 const path = require('path');
 const DIR = __dirname;
-const PAGE = 'C:/AI/tela/hub-1.52/tela-hub-1.52.html';
+const PAGE = '%TELA_HOME%/hub-1.52/tela-hub-1.52.html';
 const SUITE = [
   ['_check52.js', []], ['_check51.js', []], ['_checkstop51.js', []], ['_check12.js', []],
   ['_checkmiso.js', []], ['_checkpass2.js', []], ['_check52review.js', []],

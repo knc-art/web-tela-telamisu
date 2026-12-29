@@ -4,7 +4,7 @@
      - _check102sync / _verify102page : the 1.0.2 feature and page hygiene
      - _check12, _checkstop51         : guards that already pass on the served page
      - _check51/15/153, _checkmiso/53, _checkpass2/253 : legacy checkers, adapted to Telamisu
-   The seven crashers that hardcoded C:/AI/tela paths (_check52/53, _check53ui, the two
+   The seven crashers that hardcoded %TELA_HOME% paths (_check52/53, _check53ui, the two
    reviews, the two 52/53 page verifiers) live in legacy\ and are out of the sweep.
    Run: node _sweep102.js [page]   (default: ..\telamisu.html; exit 0 = suite green) */
 'use strict';

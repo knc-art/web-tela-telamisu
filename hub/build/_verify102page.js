@@ -1,5 +1,5 @@
 /* _verify102page.js — page-level hygiene for the served Telamisu page. Replaces the 1.52/1.53
-   _verify*page scripts, which hardcoded C:/AI/tela paths. Checks: encoding (LF-only, real UTF-8,
+   _verify*page scripts, which hardcoded %TELA_HOME% paths. Checks: encoding (LF-only, real UTF-8,
    no U+FFFD), version consistency against the repo VERSION file, the hub port wiring, and the
    compare panel anchors the sync feature hangs on.
    Run: node _verify102page.js [path]   (default: ..\telamisu.html; exit 0 = all good) */

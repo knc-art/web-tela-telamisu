@@ -1,7 +1,7 @@
 /* Teramisu pass verifier — one assertion group per reported item (12,14,15,16,17,18).
    node _checkpass2.js   -> prints PASS/FAIL per item, exits 1 on any failure */
 const fs = require('fs');
-const P = process.argv[2] || 'C:/AI/tela/hub-1.5/tela-hub-1.5.html';
+const P = process.argv[2] || '%TELA_HOME%/hub-1.5/tela-hub-1.5.html';
 const t = fs.readFileSync(P, 'utf8');
 const css = (t.match(/<style>([\s\S]*?)<\/style>/) || [, ''])[1];
 const js = (t.match(/<script>([\s\S]*?)<\/script>/) || [, ''])[1];

@@ -1,5 +1,5 @@
 {
-  "_comment": "ComfyUI API-format (prompt-server) workflow for FLUX.2 Klein 9B, text-to-image, GGUF build. Written for C:\\AI\\ComfyUI_windows_portable core (the tree the tela hub launches, torch cu130, RTX 5090). The GGUF UNet loads through ComfyUI-GGUF's UnetLoaderGGUF - the one custom node this hub whitelists, so no other custom pack is required.",
+  "_comment": "ComfyUI API-format (prompt-server) workflow for FLUX.2 Klein 9B, text-to-image, GGUF build. Written for C:\\ComfyUI_windows_portable core (the tree the tela hub launches, torch cu130, RTX 5090). The GGUF UNet loads through ComfyUI-GGUF's UnetLoaderGGUF - the one custom node this hub whitelists, so no other custom pack is required.",
 
   "_comment2": "Flux-2 Klein encodes text with a Qwen3-8B LM (clip type 'flux2'), so a single CLIPTextEncode is enough: Klein guidance is a conditioning value, not a negative-prompt CFG pass. That is why {{CFG}} lands on FluxGuidance.guidance and the guider is BasicGuider. Latents and sigmas are Flux2-specific: EmptyFlux2LatentImage and Flux2Scheduler (the scheduler needs width/height because the shift is resolution-dependent).",
 
