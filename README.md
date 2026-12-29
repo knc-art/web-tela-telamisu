@@ -147,6 +147,6 @@ please do not expose it to a network.
 
 ## Version
 
-`1.0.6` — see [CHANGELOG.md](CHANGELOG.md). Downloads are on
+`1.0.7` — see [CHANGELOG.md](CHANGELOG.md). Downloads are on
 [Releases](https://github.com/knc-art/web-tela-telamisu/releases); `docs/HISTORY.md` summarises what came
 before the first public one.

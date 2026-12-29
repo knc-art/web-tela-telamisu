@@ -7,6 +7,30 @@ All notable changes to Telamisu are documented here. The format follows
 The version number lives in [`VERSION`](VERSION) and is read by the sidecar at start-up, so a
 release bump is one line there plus a matching `vX.Y.Z` tag.
 
+## [1.0.7] - 2026-12-29
+
+A download-and-run fix for the one mode that could not run at all.
+
+### Fixed
+
+- **H3-Image could never render a still.** The engine refuses `--cfg` above 1.0 without a
+  negative prompt (`cfg: --cfg > 1.0 requires a non-empty --prompt-neg`) and H3-Image's CFG
+  defaults to 4.5, while the hub never sent the flag. Every H3-Image Generate on every machine
+  died with `tela render exit code 1` before a single weight was loaded. The sidecar now writes
+  the negative prompt next to the prompt file and passes `--prompt-neg @file` whenever CFG is
+  above 1.0, with a built-in default when the box is left blank. Qwen Image and Z-Image stills
+  are unchanged - they run at CFG 1.0 through ComfyUI and never needed it.
+- The page's flag audit listed `negative prompt` as "no such flag ... not exposed". The flag
+  exists and is required; the row now describes what is actually sent.
+
+### Added
+
+- A **Negative prompt** field on the image tab, shown only when CFG is above 1.0, sent as the
+  `neg` body key and included in the copied `tela render` command.
+- When `serve` dies during its own start-up, the hub log now names the reason once - most often
+  `out of memory` from the GPU preflight, which left the page saying only "engine down?" while
+  the real line scrolled past - and says what to do about it (Free GPU, close the other GPU app).
+
 ## [1.0.6] - 2026-12-29
 
 The first release meant for somebody else's PC. Everything below is a bug someone could actually hit,

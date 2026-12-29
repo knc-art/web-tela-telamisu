@@ -236,6 +236,8 @@ $ServePidFile = Join-Path $SidecarDir 'telamisu-serve.pid' # the tela.exe serve 
 $HtmlFile     = Join-Path $SidecarDir 'telamisu.html'      # the page this sidecar serves at GET /
 $ImgErrLog  = Join-Path $LogsDir 'img-render-stderr.log'
 $ImgPromptFile = Join-Path $LogsDir 'img_prompt.txt'   # temp prompt file handed to the CLI
+$ImgNegFile    = Join-Path $LogsDir 'img_prompt_neg.txt'  # its negative twin, see Start-ImageRenderProcess
+$DefaultImageNegative = 'low quality, blurry, watermark, text, logo, jpeg artifacts, oversaturated, deformed'
 $UpErrLog   = Join-Path $LogsDir 'upscale-studio-stderr.log'  # CLI log of the Upscale studio job
 $UpCmdFile  = Join-Path $LogsDir 'upscale-studio.cmd'         # generated ffmpeg + tela command
 $PickResult = Join-Path $LogsDir 'upscale-pick.txt'           # native open-dialog handoff
@@ -1318,9 +1320,13 @@ function Start-ImageRenderProcess {
     # under cmd /c with redirection done by cmd - no .NET pipes, nothing can deadlock.
     param([string]$PromptFile, [string]$SizeWh, [int]$Steps, [double]$Cfg, [long]$Seed,
           [string]$Sampler, [string]$Checkpoint, [string]$TextEncoder, [string]$RefFile, [string]$Dest,
-          [string]$Upscaler = '')
+          [string]$Upscaler = '', [string]$NegFile = '')
+    # tela refuses --cfg above 1.0 without a negative prompt ("cfg: --cfg > 1.0 requires a non-empty
+    # --prompt-neg"), and H3-Image's default is 4.5, so an unattended render died with exit 1 on every
+    # machine. The caller passes a negative whenever it sends a cfg above 1.0.
     $argList = @('render')
     if ($RefFile) { $argList += @('--ref', $RefFile) }
+    if ($NegFile) { $argList += @('--prompt-neg', ('@' + $NegFile)) }
     $argList += @(
         '--prompt', ('@' + $PromptFile),
         '--models', $ModelsDir,
@@ -1866,6 +1872,7 @@ function Start-EngineProcess {
     $script:Profile = $ProfileName
     $script:StartedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
     Write-HubLog ("start: profile=$ProfileName pid=$($proc.Id) vram=$($p.vram) ram=$($p.ram) gpu=$($p.gpu) te=$($p.te) dit=$($dit.checkpoint) quant=$($dit.quant) lora=$($dit.lora)")
+    $script:ServeWatch = @{ pid = [int]$proc.Id; reported = $false; deadline = (Get-Date).AddSeconds(90) }
     return @{ ok = $true; pid = [int]$proc.Id; profile = $ProfileName }
 }
 
@@ -1924,6 +1931,35 @@ function Get-OutputListing {
 }
 
 # ------------------------------------------------------------------ log reading
+$script:ServeWatch = @{ pid = 0; reported = $false; deadline = [datetime]::MinValue }
+
+function Watch-ServeStartup {
+    # serve that dies inside its own GPU preflight leaves the page saying nothing worse than
+    # "GET /v1/models failed - engine down?", while the real reason ("GPU 0 out of memory:
+    # 2.0 / 12.0 GiB free") scrolled past in the engine log. Name it once, in plain words.
+    if ($script:ServeWatch.pid -le 0) { return }
+    if ((Get-Date) -gt $script:ServeWatch.deadline) { $script:ServeWatch.pid = 0; return }
+    if ($script:ServeWatch.reported) { return }
+    if ($null -ne (Get-EnginePid)) { return }   # still loading weights, or already restarted
+    $script:ServeWatch.reported = $true
+    $script:ServeWatch.pid = 0
+    $tail = @()
+    try { $tail = @(Get-Content -LiteralPath $StderrLog -Tail 60 -ErrorAction SilentlyContinue) } catch { }
+    $oom = @($tail | Where-Object { $_ -match '(?i)out of memory' })
+    if ($oom.Count -gt 0) {
+        Write-HubLog ('serve stopped during startup: the engine could not get enough of the GPU - ' +
+            ([string]$oom[0]).Trim())
+        Write-HubLog 'close other GPU apps (a ComfyUI left open is the usual one) or press Free GPU, then Start engine again'
+        return
+    }
+    $err = @($tail | Where-Object { $_ -match '(?i)(error|panic|failed|no such|not found|unrecogni)' })
+    if ($err.Count -gt 0) {
+        Write-HubLog ('serve stopped during startup: ' + ([string]$err[-1]).Trim() + ' - full log: ' + $StderrLog)
+        return
+    }
+    Write-HubLog ('serve stopped during startup with no error line - full log: ' + $StderrLog)
+}
+
 function Test-LogTruncation {
     # Both engine logs are truncated (deleted + recreated) on every start: reset the
     # incremental reader. Size alone is not enough - a fresh engine run often writes a
@@ -2328,6 +2364,7 @@ function Handle-Request {
             return
         }
         '/log' {
+            Watch-ServeStartup
             Test-LogTruncation
             $sinceRaw = $req.QueryString['since']
             $since = 0
@@ -2744,6 +2781,11 @@ function Handle-Request {
             if ($null -ne $o.steps) { $sv = 0; if ([int]::TryParse([string]$o.steps, [ref]$sv) -and $sv -ge 1 -and $sv -le 120) { $steps = $sv } }
             $cfg = 4.5
             if ($null -ne $o.cfg) { $cv = [double]0; if ([double]::TryParse([string]$o.cfg, [ref]$cv) -and $cv -ge 0.0 -and $cv -le 20.0) { $cfg = $cv } }
+            # A cfg above 1.0 needs a negative prompt or the engine exits 1 before it loads anything.
+            # Empty box on a cfg of 1.0 means no flag at all, which is what that ladder wants.
+            $neg = ''
+            if ($null -ne $o.neg) { $neg = ([string]$o.neg).Trim() }
+            if ($cfg -gt 1.0 -and $neg -eq '') { $neg = $DefaultImageNegative }
             $seed = [long]-1
             if ($null -ne $o.seed) { $dv = [long]0; if ([long]::TryParse([string]$o.seed, [ref]$dv)) { $seed = $dv } }
             if ($seed -lt 0) { $seed = [long](Get-Random -Maximum 999999) }
@@ -2807,6 +2849,13 @@ function Handle-Request {
             try { [System.IO.File]::WriteAllText($ImgPromptFile, $prompt, (New-Object System.Text.UTF8Encoding($false))) } catch {
                 Send-Json $Ctx ([ordered]@{ ok = $false; error = ('could not write prompt file: ' + $_.Exception.Message) }) 500; return
             }
+            $negFile = ''
+            if ($neg -ne '') {
+                try { [System.IO.File]::WriteAllText($ImgNegFile, $neg, (New-Object System.Text.UTF8Encoding($false))) } catch {
+                    Send-Json $Ctx ([ordered]@{ ok = $false; error = ('could not write negative prompt file: ' + $_.Exception.Message) }) 500; return
+                }
+                $negFile = $ImgNegFile
+            }
             # free the GPU: serve and the 21 GB image DiT do not coexist on this card
             $engPid = Get-EnginePid
             $pre = $null
@@ -2825,7 +2874,8 @@ function Handle-Request {
             }
             try {
                 $p = Start-ImageRenderProcess -PromptFile $ImgPromptFile -SizeWh $wh -Steps $steps -Cfg $cfg -Seed $seed `
-                        -Sampler $sampler -Checkpoint $ckpt -TextEncoder $teFile -RefFile $refFile -Dest $dest -Upscaler $upCkpt
+                        -Sampler $sampler -Checkpoint $ckpt -TextEncoder $teFile -RefFile $refFile -Dest $dest -Upscaler $upCkpt `
+                        -NegFile $negFile
                 $script:ImgJob.proc = $p
                 $script:ImgJob.pid = [int]$p.Id
             } catch {

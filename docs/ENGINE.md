@@ -57,6 +57,11 @@ fills the drive you picked for them; `TELA_SPILL_DIR` overrides it.
 The sidecar stops `serve` before a CLI pass and restarts it afterwards, because one GPU does not
 host both.
 
+A render whose `--cfg` is above 1.0 must carry a `--prompt-neg`; the engine rejects the combination
+otherwise (`cfg: --cfg > 1.0 requires a non-empty --prompt-neg`) and exits 1 before loading weights. H3-Image
+defaults to CFG 4.5, so the sidecar always writes the negative prompt to a file beside the prompt file
+and passes it as `@path`, exactly like the prompt itself.
+
 ## Memory profiles
 
 Three profiles, passed as engine flags at start-up. **The numbers below are what this project's own
