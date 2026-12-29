@@ -228,10 +228,20 @@ $yaml = @(
 $script:ComfyHome    = $home2
 $script:ComfyModelsG = $dupl
 $script:ComfyRoots   = $null
-$found = @(Get-ComfyModelRoots)
-Check 'the hub scans its own models folder' ($found -contains $modelA)
-Check 'the hub scans COMFY_MODELS_DIR when it is set' ($found -contains $dupl)
-Check 'the hub scans a volume mounted only in extra_model_paths.yaml' ($found -contains (Join-Path $gdrive 'models'))
+$found = @(Get-ComfyModelRoots | ForEach-Object { [string]$_ })
+# Get-ComfyModelRoots hands back [IO.Path]::GetFullPath of everything, so compare that same shape
+# rather than the string this test assembled: on a runner whose %TEMP% is not spelled the way
+# GetFullPath spells it, an exact string match fails on paths that are otherwise the same folder.
+function Full { param([string]$P) try { [System.IO.Path]::GetFullPath($P) } catch { $P } }
+$wantOwn   = Full $modelA
+$wantExtra = Full $dupl
+$wantYaml  = Full (Join-Path $gdrive 'models')
+if (-not ($found -contains $wantOwn)) {
+    Write-Host ('  got: [' + ($found -join '] [') + ']  want own: [' + $wantOwn + ']  scratch: [' + $scratch + ']')
+}
+Check 'the hub scans its own models folder' ($found -contains $wantOwn)
+Check 'the hub scans COMFY_MODELS_DIR when it is set' ($found -contains $wantExtra)
+Check 'the hub scans a volume mounted only in extra_model_paths.yaml' ($found -contains $wantYaml)
 Check 'a volume that is not on this machine is not offered' `
       (@($found | Where-Object { $_ -like '*no-such-volume*' }).Count -eq 0)
 Check 'a commented-out base_path is ignored' `
